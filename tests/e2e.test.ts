@@ -36,7 +36,7 @@ test("stdio server answers tools", async () => {
 test("status prints counts", () => {
   const out = execFileSync(process.execPath, [cli, "status"], { env: { ...process.env, DADS_MCP_CACHE_DIR: cacheDir }, encoding: "utf8" });
   expect(out).toContain(cacheDir);
-  expect(out).toMatch(/ページ 13 件/);
+  expect(out).toMatch(/ページ 15 件/);
 });
 
 test("unknown command exits 1", () => {

@@ -1,1 +1,1 @@
-{ "name": "fake", "dependencies": { "react": "^19.0.0", "tailwindcss": "^3.4.19", "@digital-go-jp/tailwind-theme-plugin": "^1.0.1" } }
+{ "name": "fake", "dependencies": { "react": "^19.0.0", "tailwindcss": "^3.4.19", "@digital-go-jp/tailwind-theme-plugin": "^1.0.1", "@digital-go-jp/design-tokens": "^2.0.1" }, "devDependencies": { "@fake/queries": "^0.1.1", "fake-prefixer": "^10.0.0" } }

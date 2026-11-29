@@ -4,6 +4,7 @@ import { type CollectedDep, collectDeps, fontLinkTags, type ParsedExample, parse
 import { analyzeGlobalCss, familyList, type GlobalCssAnalysis } from "../globalcss.js";
 import { plainMdx } from "../mdx.js";
 import { SHARED } from "../repos/github.js";
+import { configPackages, installedInSteps } from "../repos/reactPackages.js";
 import { type SearchKind, searchIndex } from "../search.js";
 import { SITE_BASE, urlToPath } from "../site/sitemap.js";
 import { pageFile } from "../snapshot/layout.js";
@@ -362,6 +363,16 @@ function fromLine(c: Content, n: number | undefined): Content | string {
   };
 }
 
+const LOCAL_GUIDE = "guidance/local-design-system";
+
+/** コンポーネントが見つからなかったときの案内 */
+function nextSteps(s: SnapshotStore): string {
+  return (
+    "名前の一覧は `list_components`、説明からの検索は `search` で取れます。" +
+    (s.getPage(LOCAL_GUIDE) ? `DADS にない部品を足すときは \`get_page(${quote(LOCAL_GUIDE)})\` を見てください。` : "")
+  );
+}
+
 export function getComponent(
   s: SnapshotStore,
   a: { name: string; parts?: ComponentPart[]; example?: string; file?: string; from_line?: number },
@@ -370,7 +381,7 @@ export function getComponent(
   const c = findComponent(s, a.name);
   if (!c) {
     const cands = s.components.flatMap((x) => [x.slug, x.nameJa, ...x.nameJa.split(/[／/]/)]);
-    return finalize(notFound("コンポーネント", a.name, cands), [topSource(s)], s.manifest, now);
+    return finalize(`${notFound("コンポーネント", a.name, cands)}\n\n${nextSteps(s)}`, [topSource(s)], s.manifest, now);
   }
   const header = fixed([`# ${c.nameJa}（${c.slug}）`, "", c.summary].join("\n").trimEnd());
   const htmlFiles = repoFiles(s, "html", c.htmlDir);
@@ -389,7 +400,9 @@ export function getComponent(
   });
   const done = (items: Item[]) => {
     const { body, sources } = assemble(items);
-    return finalize(body, sources, s.manifest, now, "`parts` を絞って再実行してください。");
+    // 見出しの概要はガイドラインの概要ページから取っている
+    const overview = c.pages.overview ? s.getPage(c.pages.overview) : undefined;
+    return finalize(body, [...(overview ? [siteSource(overview)] : []), ...sources], s.manifest, now, "`parts` を絞って再実行してください。");
   };
 
   const fail = (msg: string) => finalize(msg, [topSource(s)], s.manifest, now);
@@ -572,7 +585,7 @@ export function getComponent(
         );
       }
     }
-    if (items.length === before) items.push(fixed(`（${part} はありません）`));
+    if (items.length === before) items.push(fixed(`（${part} はありません）${part === "accessibility" ? sharedCriteria(s) : ""}`));
   }
   if (!a.parts?.length && !ex) items.push(fixed(CALL_GUIDE));
   return done(items);
@@ -588,6 +601,14 @@ function foundationTopics(s: SnapshotStore): Map<string, PageDoc[]> {
     topics.get(topic)!.push(p);
   }
   return topics;
+}
+
+/** 部品ごとのアクセシビリティのページがないときに案内する、基本ルールのページ */
+function sharedCriteria(s: SnapshotStore): string {
+  const topics = [...foundationTopics(s)]
+    .filter(([topic, pages]) => pages.some((p) => p.path === `foundations/${topic}/accessibility`))
+    .map(([topic]) => `\`get_foundation(${quote(topic)}, subpage: "accessibility")\``);
+  return topics.length ? `共通の基準は次のページにあります: ${topics.join("、")}` : "";
 }
 
 export function listFoundations(s: SnapshotStore, _a: Record<string, never>, now: Date): string {
@@ -674,22 +695,37 @@ export function getTokens(s: SnapshotStore, a: { category?: string; format?: "cs
 
 const REACT_PACKAGES = ["react", "react-dom", "tailwindcss", THEME_PLUGIN, "@digital-go-jp/design-tokens"];
 
+const POSTCSS_NOTE =
+  "Tailwind CSS v3 は、この設定を通して PostCSS のプラグインとして動きます。設定がないと、Vite ではビルドが成功しても `@tailwind` と `@apply` が残り、クラスが生成されません。";
+
 const majorOf = (range: string | undefined) => /\d+/.exec(range ?? "")?.[0];
+
+/** React 版リポジトリの package.json にあるパッケージと版の指定 */
+function reactRanges(s: SnapshotStore): Record<string, string | undefined> {
+  const text = s.repos.react.shared.find((f) => f.path === "package.json")?.content ?? "{}";
+  const pkg = JSON.parse(text) as Partial<Record<"dependencies" | "devDependencies", Record<string, string>>>;
+  return { ...pkg.devDependencies, ...pkg.dependencies };
+}
+
+/** npm の最新のプラグインと React 版リポジトリの指定で、メジャーバージョンが違うか */
+function pluginDiffers(s: SnapshotStore): boolean {
+  const range = reactRanges(s)[THEME_PLUGIN];
+  return s.themePlugin !== undefined && range !== undefined && majorOf(range) !== majorOf(s.themePlugin.version);
+}
 
 function reactSetup(s: SnapshotStore, now: Date): string {
   const shared = s.repos.react.shared;
   const source = (name: string): Source => ({ kind: "github", repo: "react", path: SHARED.react[name], sha: s.repos.react.sha });
   const plugin = s.themePlugin;
   const items: Item[] = [
-    fixed("# React 版コンポーネントの共通の土台\n\nReact 版は npm のパッケージではなく、ソースコードを写して使います。設定と手順は、React 版リポジトリとプラグインの README からの引用です。"),
+    fixed("# React 版コンポーネントの共通の土台\n\nReact 版は npm のパッケージではなく、ソースコードを写して使います。設定と手順は、React 版リポジトリとプラグインの文書からの引用です。ビルドツール（Vite など）と TypeScript の設定は含みません。"),
   ];
   const pkgFile = shared.find((f) => f.path === "package.json");
-  let pluginRange: string | undefined;
+  const used = configPackages(shared);
+  const all = reactRanges(s);
+  const pluginRange = all[THEME_PLUGIN];
   if (pkgFile) {
-    const pkg = JSON.parse(pkgFile.content) as Record<"dependencies" | "devDependencies", Record<string, string> | undefined>;
-    const all = { ...pkg.devDependencies, ...pkg.dependencies };
-    pluginRange = all[THEME_PLUGIN];
-    const rows = REACT_PACKAGES.filter((n) => all[n]).map((n) => `| ${n} | ${all[n]} |`);
+    const rows = [...new Set([...REACT_PACKAGES, ...used])].filter((n) => all[n]).map((n) => `| ${n} | ${all[n]} |`);
     items.push({
       kind: "content",
       heading: "## React 版リポジトリが使っている版",
@@ -701,13 +737,25 @@ function reactSetup(s: SnapshotStore, now: Date): string {
       local: s.sharedPath("react", "package.json"),
     });
   }
+  const steps = shared.find((f) => f.path === "getting-started.mdx")?.content;
+  if (steps !== undefined) {
+    const installed = installedInSteps(steps);
+    const extra = used.filter((n) => !installed.has(n)).map((n) => quote(all[n] ? `${n}@${all[n]}` : n));
+    if (extra.length) {
+      items.push(
+        fixed(
+          `下に載せた設定ファイルと全体 CSS は、導入手順の npm install に出てこないパッケージも使います。プロジェクトになければ入れてください: \`npm install ${extra.join(" ")}\``,
+        ),
+      );
+    }
+  }
+  const differs = plugin !== undefined && pluginDiffers(s);
   if (plugin) {
-    const differs = pluginRange !== undefined && majorOf(pluginRange) !== majorOf(plugin.version);
     items.push(
       fixed(
         `npm の ${THEME_PLUGIN} の最新は ${plugin.version} です（対応する tailwindcss: ${plugin.peer || "記載なし"}）。` +
           (differs
-            ? `React 版リポジトリの指定（${pluginRange}）とはメジャーバージョンが違います。最新を使うときは、なくなったクラスがないかをプラグインの移行ガイド（MIGRATION.md）で確かめてください。`
+            ? `React 版リポジトリの指定（${pluginRange}）とはメジャーバージョンが違います。最新を使うときは、なくなったクラスがないかをプラグインの移行ガイド（MIGRATION.md）で確かめてください${plugin.migration ? "（下に載せています）" : ""}。`
             : ""),
       ),
     );
@@ -728,18 +776,22 @@ function reactSetup(s: SnapshotStore, now: Date): string {
   };
   add("getting-started.mdx", "## 導入手順（React 版リポジトリ）", "", plainMdx);
   add("tailwind.config.js", "## React 版リポジトリの tailwind.config.js", "js");
+  add("postcss.config.js", `## React 版リポジトリの postcss.config.js\n\n${POSTCSS_NOTE}`, "js");
   add("globals.css", `## React 版リポジトリの全体 CSS（${SHARED.react["globals.css"]}。Storybook で読み込んでいるもの）`, "css");
-  if (plugin?.readme) {
+  const addPlugin = (file: string, body: string | undefined) => {
+    if (!plugin || !body) return;
     items.push({
       kind: "content",
-      heading: `## ${THEME_PLUGIN} の README`,
+      heading: `## ${THEME_PLUGIN} の ${file}`,
       lang: "",
-      body: plugin.readme,
+      body,
       sources: [{ kind: "themePlugin", version: plugin.version }],
-      label: `${THEME_PLUGIN} の README`,
+      label: `${THEME_PLUGIN} の ${file}`,
       hint: 'get_setup(target: "react")',
     });
-  }
+  };
+  addPlugin("README", plugin?.readme);
+  if (differs) addPlugin("MIGRATION.md", plugin.migration);
   add("using-with-react-v18.md", "## React 18 で使うとき（React 版リポジトリ）", "");
   if (items.length === 1) items.push(fixed(`スナップショットに React 版の設定がありません。\`${UPDATE_COMMAND}\` で取り直してください。`));
   const { body, sources } = assemble(items);
@@ -861,12 +913,35 @@ function fileMatches(s: SnapshotStore, query: string): string[] {
   return out;
 }
 
+/** ページが見つからないときに、get_setup(target: "react") の返答に載る文書から、検索語をすべて含むものを探す */
+function setupMatches(s: SnapshotStore, query: string): string[] {
+  const norm = (t: string) => t.normalize("NFKC").toLowerCase();
+  const terms = norm(query).split(/\s+/).filter(Boolean);
+  if (!terms.length) return [];
+  const files = [
+    ...s.repos.react.shared.filter((f) => f.path !== "package.json").map((f) => ({ name: f.path, text: f.content })),
+    ...(s.themePlugin
+      ? [
+          { name: `${THEME_PLUGIN} の README`, text: s.themePlugin.readme },
+          { name: `${THEME_PLUGIN} の MIGRATION.md`, text: pluginDiffers(s) ? s.themePlugin.migration : "" },
+        ].filter((f) => f.text)
+      : []),
+  ];
+  return files
+    .filter((f) => terms.every((t) => norm(`${f.name}\n${f.text}`).includes(t)))
+    .map((f) => `${f.name}（React 版の設定）: \`get_setup(target: "react")\``);
+}
+
 export function search(s: SnapshotStore, a: { query: string; limit?: number }, now: Date): string {
   const limit = Math.min(Math.max(a.limit ?? 10, 1), 50);
   const hits = searchIndex(s.search, a.query, limit);
   const files = fileMatches(s, a.query);
   if (hits.length === 0 && files.length === 0) {
-    return finalize(`「${a.query}」に一致するページはありませんでした。`, [topSource(s)], s.manifest, now);
+    const setup = setupMatches(s, a.query);
+    const next = setup.length
+      ? ["React 版の設定の中に一致があります:", "", ...setup.map((f) => `- ${f}`)].join("\n")
+      : "言い換えるか語を減らして検索するか、`list_components` と `list_foundations` の一覧から探してください。";
+    return finalize(`「${a.query}」に一致するページはありませんでした。\n\n${next}`, [topSource(s)], s.manifest, now);
   }
   const lines = [`# 「${a.query}」の検索結果（${hits.length} 件）`, ""];
   if (files.length) lines.push("同じ名前のファイル:", "", ...files.map((f) => `- ${f}`), "");

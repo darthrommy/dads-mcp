@@ -99,3 +99,11 @@ test("katakana terms inside a longer katakana word rank below whole-word matches
   ]);
   expect(searchIndex(idx, "グラフ", 10)[0].title).toBe("カラー");
 });
+
+test("ascii terms inside a longer word rank below whole-word matches", () => {
+  const idx = buildSearchIndex([
+    doc("components/fake", "fake-langs", "# fake-langs\n\nlangs の架空の説明。langs、langs。"),
+    doc("guidance/fake", "架空の手引き", "# 架空の手引き\n\n## 言語\n\nlang 属性の架空の説明。"),
+  ]);
+  expect(searchIndex(idx, "lang", 10).map((h) => h.title)).toEqual(["架空の手引き", "fake-langs"]);
+});

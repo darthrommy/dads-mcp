@@ -40,8 +40,10 @@ export const SNAPSHOT_PAGES: PageDoc[] = [
   page("components/long-usage/usage", "長い使い方（使い方）", Array.from({ length: 1200 }, (_, i) => `架空の長い使い方の行 ${i + 1}`).join("\n")),
   page("foundations/card-text", "カードの文字", "架空のカードの文字の本文です。"),
   page("foundations/color", "カラー", "架空のカラー本文です。"),
+  page("foundations/color/accessibility", "カラー（アクセシビリティ）", "架空の色の基準です。"),
   page("foundations/color/color-palette", "カラーパレット", "架空のパレット本文です。"),
   page("foundations/spacing", "スペーシング", "架空の余白の本文です。"),
+  page("guidance/local-design-system", "架空の追加の手引き", "架空の手引きの本文です。"),
   page("guidance/long", "長いページ", "あ".repeat(25000)),
 ];
 
@@ -185,7 +187,7 @@ export async function writeFixtureSnapshot(cacheDir: string, opts: { fetchedAt?:
     content: readFileSync(new URL(`./repos-shared/react/${name}`, import.meta.url), "utf8"),
   }));
   for (const f of reactShared) await put(path.join(sharedDir(root, "react"), f.path), f.content);
-  await put(path.join(root, FILES.themePlugin), JSON.stringify({ version: "9.0.0", peer: "^3.4.17 || ^4.0.0", readme: "# 架空のプラグイン\n" }));
+  await put(path.join(root, FILES.themePlugin), JSON.stringify({ version: "9.0.0", peer: "^3.4.17 || ^4.0.0", readme: "# 架空のプラグイン\n", migration: "# 架空の移行ガイド\n" }));
   const fx = (f: string) => readFileSync(new URL(`./tokens/${f}`, import.meta.url), "utf8");
   await put(path.join(root, FILES.tokensCss), fx("tokens.css"));
   await put(path.join(root, FILES.tokensSimpleCss), fx("tokens-simple.css"));

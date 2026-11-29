@@ -487,3 +487,40 @@ test("listComponents marks react entries that only have stories", () => {
   expect(out).toMatch(/\| card \|.*\| 作例のみ \|/);
   expect(out).toMatch(/\| panel \|.*\| ○ \|/);
 });
+
+test("getSetup for react gives the PostCSS config, the packages the steps leave out and the migration guide", () => {
+  const out = getSetup(store, { target: "react" }, now);
+  const body = bodyOf(out);
+  expect(body).toContain("架空の PostCSS 設定");
+  expect(body).toContain("| @fake/queries | ^0.1.1 |");
+  expect(body).toContain("| fake-prefixer | ^10.0.0 |");
+  expect(body).toContain('npm install "tailwindcss@^3.4.19" "fake-prefixer@^10.0.0" "@fake/queries@^0.1.1" "@digital-go-jp/design-tokens@^2.0.1"');
+  expect(body).toContain("架空の移行ガイド");
+  expect(body).toContain("ビルドツール");
+  expect(sourcesOf(out)).toContain(`/design-system-example-components-react/blob/${SHA}/postcss.config.js`);
+});
+
+test("search falls back to the React setup files when no page matches", () => {
+  const out = search(store, { query: "架空の移行ガイド" }, now);
+  expect(out).toContain("MIGRATION.md");
+  expect(out).toContain('get_setup(target: "react")');
+  expect(search(store, { query: "@fake/queries" }, now)).toContain("tailwind.config.js");
+});
+
+test("not-found answers say what to try next", () => {
+  const out = getComponent(store, { name: "架空のない部品" }, now);
+  expect(out).toContain("list_components");
+  expect(out).toContain("search");
+  expect(search(store, { query: "存在しない語" }, now)).toContain("list_components");
+});
+
+test("a missing accessibility part points to the shared foundations", () => {
+  const out = getComponent(store, { name: "breadcrumb", parts: ["accessibility"] }, now);
+  expect(out).toContain("（accessibility はありません）");
+  expect(out).toContain('get_foundation("color", subpage: "accessibility")');
+});
+
+test("the summary is always attributed", () => {
+  const out = getComponent(store, { name: "button", parts: ["js"] }, now);
+  expect(sourcesOf(out)).toContain("https://design.digital.go.jp/dads/components/button/");
+});

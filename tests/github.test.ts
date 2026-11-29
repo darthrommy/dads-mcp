@@ -19,7 +19,7 @@ test("extracts react component files and stories but skips binaries and mdx", as
   const { components: comps, shared } = await extractRepo(await makeRepoTarball("react"), "react");
   expect(comps.map((c) => c.dir)).toEqual(["TestButton"]);
   expect(paths(comps[0].files)).toEqual(["TestButton.stories.tsx", "TestButton.tsx", "component-spec.md", "index.ts"]);
-  expect(shared.map((f) => f.path)).toEqual(["getting-started.mdx", "globals.css", "package.json", "tailwind.config.js", "using-with-react-v18.md"]);
+  expect(shared.map((f) => f.path)).toEqual(["getting-started.mdx", "globals.css", "package.json", "postcss.config.js", "tailwind.config.js", "using-with-react-v18.md"]);
 });
 
 test("fetchRepo continues without sha", async () => {

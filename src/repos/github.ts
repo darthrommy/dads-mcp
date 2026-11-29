@@ -22,6 +22,7 @@ export const SHARED: Record<RepoKind, Record<string, string>> = {
   react: {
     "getting-started.mdx": "src/docs/getting-started.mdx",
     "tailwind.config.js": "tailwind.config.js",
+    "postcss.config.js": "postcss.config.js",
     "globals.css": ".storybook/globals.css",
     "using-with-react-v18.md": "docs/using-with-react-v18.md",
     "package.json": "package.json",

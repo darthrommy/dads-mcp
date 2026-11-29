@@ -34,6 +34,7 @@ export async function makePluginTarball(): Promise<Buffer> {
   const dir = mkdtempSync(path.join(os.tmpdir(), "dads-plugin-"));
   mkdirSync(path.join(dir, "package"), { recursive: true });
   writeFileSync(path.join(dir, "package", "README.md"), "# 架空のプラグイン\n");
+  writeFileSync(path.join(dir, "package", "MIGRATION.md"), "# 架空の移行ガイド\n");
   return pack(dir, "package");
 }
 

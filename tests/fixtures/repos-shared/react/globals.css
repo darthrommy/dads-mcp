@@ -1,2 +1,5 @@
 /* 架空の全体 CSS */
+@import url("https://example.com/fake.css");
+@import "@digital-go-jp/design-tokens/dist/tokens.css";
+@tailwind base;
 html { scrollbar-gutter: stable; }

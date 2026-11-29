@@ -82,17 +82,19 @@ function splitSections(page: SearchDoc): SearchSection[] {
 }
 
 const KATAKANA = /^[゠-ヿー]+$/;
-const isKatakana = (ch: string | undefined) => ch !== undefined && KATAKANA.test(ch);
+const ASCII_WORD = /^[a-z0-9]+$/;
 
 /**
- * needle の出現数。カタカナだけの語が、より長いカタカナ語の一部として出てくるとき
- * （「グラフ」が「タイポグラフィ」の中にあるなど）は 0.1 と数える
+ * needle の出現数。カタカナだけ、または半角英数字だけの語が、より長い同じ種類の語の一部として出てくるとき
+ * （「グラフ」が「タイポグラフィ」の中、「lang」が「language」の中にあるなど）は 0.1 と数える
  */
 function countOf(hay: string, needle: string): number {
-  if (!KATAKANA.test(needle)) return hay.split(needle).length - 1;
+  const script = KATAKANA.test(needle) ? KATAKANA : ASCII_WORD.test(needle) ? ASCII_WORD : undefined;
+  if (!script) return hay.split(needle).length - 1;
+  const joins = (ch: string | undefined) => ch !== undefined && script.test(ch);
   let n = 0;
   for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) {
-    n += isKatakana(hay[i - 1]) || isKatakana(hay[i + needle.length]) ? 0.1 : 1;
+    n += joins(hay[i - 1]) || joins(hay[i + needle.length]) ? 0.1 : 1;
   }
   return n;
 }

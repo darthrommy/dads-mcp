@@ -56,7 +56,7 @@ test("example heads are stripped and global.css is available", () => {
 test("React setup has its config, steps and plugin versions", () => {
   expect(manifest.warnings.filter((w) => w.includes("design-system-example-components-react の") || w.includes("tailwind-theme-plugin"))).toEqual([]);
   const body = getSetup(store, { target: "react" }, new Date()).split("\n\n---\n出典")[0];
-  for (const s of ["tailwind-theme-plugin", "| tailwindcss |", "@tailwind base", "forwardRef", "plugins"]) expect(body).toContain(s);
+  for (const s of ["tailwind-theme-plugin", "| tailwindcss |", "postcss.config.js", "npm install \"", "MIGRATION.md", "@tailwind base", "forwardRef", "plugins"]) expect(body).toContain(s);
   expect(body).not.toContain("## 省いた内容");
 });
 

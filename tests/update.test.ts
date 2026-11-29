@@ -28,7 +28,7 @@ test("writes a complete snapshot", async () => {
   expect(existsSync(path.join(cacheDir, CURRENT, "repos", "react", "TestButton", "TestButton.stories.tsx"))).toBe(true);
   expect(readFileSync(path.join(cacheDir, CURRENT, "shared", "html", "global.css"), "utf8")).toContain(".dads-u-visually-hidden");
   expect(readFileSync(path.join(cacheDir, CURRENT, "shared", "react", "tailwind.config.js"), "utf8")).toContain("架空の設定");
-  expect(JSON.parse(readFileSync(path.join(cacheDir, CURRENT, "theme-plugin.json"), "utf8"))).toEqual({ version: "9.0.0", peer: "^3.4.17 || ^4.0.0", readme: "# 架空のプラグイン\n" });
+  expect(JSON.parse(readFileSync(path.join(cacheDir, CURRENT, "theme-plugin.json"), "utf8"))).toEqual({ version: "9.0.0", peer: "^3.4.17 || ^4.0.0", readme: "# 架空のプラグイン\n", migration: "# 架空の移行ガイド\n" });
   expect(m.warnings.some((w) => w.includes("global.css"))).toBe(false);
   expect(existsSync(path.join(cacheDir, CURRENT, "tokens", "tokens.css"))).toBe(true);
   const index = JSON.parse(readFileSync(path.join(cacheDir, CURRENT, "search-index.json"), "utf8"));

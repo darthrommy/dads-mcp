@@ -14,7 +14,7 @@ test("opens fixture snapshot", async () => {
   const s = (await SnapshotStore.open(dir))!;
   expect(s.manifest.tokensVersion).toBe("2.1.0");
   expect(s.getPage("components/button")?.title).toBe("ボタン（概要）");
-  expect(s.listPages("foundations/").map((p) => p.path)).toEqual(["foundations/card-text", "foundations/color", "foundations/color/color-palette", "foundations/spacing"]);
+  expect(s.listPages("foundations/").map((p) => p.path)).toEqual(["foundations/card-text", "foundations/color", "foundations/color/accessibility", "foundations/color/color-palette", "foundations/spacing"]);
   expect(s.components.map((c) => c.slug)).toEqual(["breadcrumb", "button", "card", "long-usage", "panel", "table"]);
   expect(s.repos.react.sha).toBe(SNAPSHOT_SHA);
   expect(s.repos.html.components.find((c) => c.dir === "button")?.files.map((f) => f.path)).toEqual([
