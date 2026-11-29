@@ -27,7 +27,8 @@ test("opens fixture snapshot", async () => {
     "with-link.html",
   ]);
   expect(s.repos.html.shared.map((f) => f.path)).toEqual(["global.css"]);
-  expect(s.repos.react.shared).toEqual([]);
+  expect(s.repos.react.shared.map((f) => f.path)).toContain("tailwind.config.js");
+  expect(s.themePlugin?.version).toBe("9.0.0");
   expect(s.localPath("html", "button", "button.css")).toBe(path.join(dir, CURRENT, "repos", "html", "button", "button.css"));
   expect(s.tokens.css).toContain("--color-primitive-blue-50");
   expect(s.search.sections.length).toBeGreaterThan(0);

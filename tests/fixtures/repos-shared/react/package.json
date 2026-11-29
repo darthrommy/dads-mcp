@@ -1,0 +1,1 @@
+{ "name": "fake", "dependencies": { "react": "^19.0.0", "tailwindcss": "^3.4.19", "@digital-go-jp/tailwind-theme-plugin": "^1.0.1" } }

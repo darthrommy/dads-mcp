@@ -53,6 +53,13 @@ test("example heads are stripped and global.css is available", () => {
   expect(manifest.warnings.filter((w) => w.includes("global.css"))).toEqual([]);
 });
 
+test("React setup has its config, steps and plugin versions", () => {
+  expect(manifest.warnings.filter((w) => w.includes("design-system-example-components-react の") || w.includes("tailwind-theme-plugin"))).toEqual([]);
+  const body = getSetup(store, { target: "react" }, new Date()).split("\n\n---\n出典")[0];
+  for (const s of ["tailwind-theme-plugin", "| tailwindcss |", "@tailwind base", "forwardRef", "plugins"]) expect(body).toContain(s);
+  expect(body).not.toContain("## 省いた内容");
+});
+
 test("search covers repository docs", () => {
   expect(search(store, { query: "aria" }, new Date())).toContain("HTML版ドキュメント");
 });

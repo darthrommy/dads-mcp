@@ -2,12 +2,15 @@ import path from "node:path";
 import { normalizeName } from "../catalog.js";
 import { type CollectedDep, collectDeps, fontLinkTags, type ParsedExample, parseExample, pickRepresentative } from "../examples.js";
 import { analyzeGlobalCss, familyList, type GlobalCssAnalysis } from "../globalcss.js";
+import { plainMdx } from "../mdx.js";
+import { SHARED } from "../repos/github.js";
 import { type SearchKind, searchIndex } from "../search.js";
 import { SITE_BASE, urlToPath } from "../site/sitemap.js";
 import { pageFile } from "../snapshot/layout.js";
 import type { SnapshotStore } from "../snapshot/store.js";
 import { extractSpec, formatSpec } from "../spec.js";
 import { annotateContrast, selectTokens, TOKEN_CATEGORIES, type TokenCategory, tokenUsage } from "../tokens/select.js";
+import { THEME_PLUGIN } from "../tokens/themePlugin.js";
 import type { ComponentEntry, ComponentFile, PageDoc, RepoKind } from "../types.js";
 import { UPDATE_COMMAND } from "../version.js";
 import { finalize, MAX_CHARS, notFound, type Source, suggest } from "./format.js";
@@ -37,7 +40,7 @@ function pickSections(md: string, names: string[]): string {
     .map((sec) => sec.trim())
     .join("\n\n");
 }
-const REACT_NOTE = "React 版は Tailwind CSS と `@digital-go-jp/tailwind-theme-plugin` が前提です。";
+const REACT_NOTE = "React 版は Tailwind CSS と `@digital-go-jp/tailwind-theme-plugin` が前提です。設定と対応する版は `get_setup(target: \"react\")` で取れます。";
 const STORIES_NOTE =
   "React 版には、このコンポーネントの共通部品（.tsx）がありません。Storybook の作例（*.stories.tsx）を載せます。";
 const EXAMPLE_NOTE =
@@ -669,7 +672,86 @@ export function getTokens(s: SnapshotStore, a: { category?: string; format?: "cs
   return finalize(body.join("\n"), [tokenSrc], s.manifest, now);
 }
 
-export function getSetup(s: SnapshotStore, a: { full?: boolean; from_line?: number }, now: Date): string {
+const REACT_PACKAGES = ["react", "react-dom", "tailwindcss", THEME_PLUGIN, "@digital-go-jp/design-tokens"];
+
+const majorOf = (range: string | undefined) => /\d+/.exec(range ?? "")?.[0];
+
+function reactSetup(s: SnapshotStore, now: Date): string {
+  const shared = s.repos.react.shared;
+  const source = (name: string): Source => ({ kind: "github", repo: "react", path: SHARED.react[name], sha: s.repos.react.sha });
+  const plugin = s.themePlugin;
+  const items: Item[] = [
+    fixed("# React 版コンポーネントの共通の土台\n\nReact 版は npm のパッケージではなく、ソースコードを写して使います。設定と手順は、React 版リポジトリとプラグインの README からの引用です。"),
+  ];
+  const pkgFile = shared.find((f) => f.path === "package.json");
+  let pluginRange: string | undefined;
+  if (pkgFile) {
+    const pkg = JSON.parse(pkgFile.content) as Record<"dependencies" | "devDependencies", Record<string, string> | undefined>;
+    const all = { ...pkg.devDependencies, ...pkg.dependencies };
+    pluginRange = all[THEME_PLUGIN];
+    const rows = REACT_PACKAGES.filter((n) => all[n]).map((n) => `| ${n} | ${all[n]} |`);
+    items.push({
+      kind: "content",
+      heading: "## React 版リポジトリが使っている版",
+      lang: "",
+      body: ["| パッケージ | package.json の指定 |", "| --- | --- |", ...rows].join("\n"),
+      sources: [source("package.json")],
+      label: "package.json",
+      hint: 'get_setup(target: "react")',
+      local: s.sharedPath("react", "package.json"),
+    });
+  }
+  if (plugin) {
+    const differs = pluginRange !== undefined && majorOf(pluginRange) !== majorOf(plugin.version);
+    items.push(
+      fixed(
+        `npm の ${THEME_PLUGIN} の最新は ${plugin.version} です（対応する tailwindcss: ${plugin.peer || "記載なし"}）。` +
+          (differs
+            ? `React 版リポジトリの指定（${pluginRange}）とはメジャーバージョンが違います。最新を使うときは、なくなったクラスがないかをプラグインの移行ガイド（MIGRATION.md）で確かめてください。`
+            : ""),
+      ),
+    );
+  }
+  const add = (name: string, heading: string, lang: string, body: (text: string) => string = (t) => t) => {
+    const f = shared.find((x) => x.path === name);
+    if (!f) return;
+    items.push({
+      kind: "content",
+      heading,
+      lang,
+      body: body(f.content).replace(/\r?\n$/, ""),
+      sources: [source(name)],
+      label: name,
+      hint: 'get_setup(target: "react")',
+      local: s.sharedPath("react", name),
+    });
+  };
+  add("getting-started.mdx", "## 導入手順（React 版リポジトリ）", "", plainMdx);
+  add("tailwind.config.js", "## React 版リポジトリの tailwind.config.js", "js");
+  add("globals.css", `## React 版リポジトリの全体 CSS（${SHARED.react["globals.css"]}。Storybook で読み込んでいるもの）`, "css");
+  if (plugin?.readme) {
+    items.push({
+      kind: "content",
+      heading: `## ${THEME_PLUGIN} の README`,
+      lang: "",
+      body: plugin.readme,
+      sources: [{ kind: "themePlugin", version: plugin.version }],
+      label: `${THEME_PLUGIN} の README`,
+      hint: 'get_setup(target: "react")',
+    });
+  }
+  add("using-with-react-v18.md", "## React 18 で使うとき（React 版リポジトリ）", "");
+  if (items.length === 1) items.push(fixed(`スナップショットに React 版の設定がありません。\`${UPDATE_COMMAND}\` で取り直してください。`));
+  const { body, sources } = assemble(items);
+  return finalize(body, sources, s.manifest, now);
+}
+
+export function getSetup(
+  s: SnapshotStore,
+  a: { target?: "html" | "react"; full?: boolean; from_line?: number },
+  now: Date,
+): string {
+  if (a.target === "react") return reactSetup(s, now);
   const tokenSrc: Source = { kind: "tokens", version: s.tokens.version };
   const g = globalCss(s);
   if (!g) {
@@ -707,6 +789,8 @@ export function getSetup(s: SnapshotStore, a: { full?: boolean; from_line?: numb
     fixed(
       [
         "# HTML 版コンポーネントの共通の土台",
+        "",
+        'React 版の設定は `get_setup(target: "react")` で取れます。',
         "",
         "HTML 版の作例を使うときは、次の順に読み込みます。作例そのものは global.css しか読み込んでいませんが、tokens.css も読み込んでください（理由は「global.css と tokens.css」）。",
         "",
@@ -758,7 +842,10 @@ function fileMatches(s: SnapshotStore, query: string): string[] {
   if (!terms.size) return [];
   const out: string[] = [];
   for (const f of s.repos.html.shared) {
-    if (terms.has(path.posix.basename(f.path).toLowerCase())) out.push(`${f.path}（HTML 版の共通ファイル）: \`get_setup()\``);
+    if (terms.has(f.path.toLowerCase())) out.push(`${f.path}（HTML 版の共通ファイル）: \`get_setup()\``);
+  }
+  for (const f of s.repos.react.shared) {
+    if (terms.has(f.path.toLowerCase())) out.push(`${f.path}（React 版の共通ファイル）: \`get_setup(target: "react")\``);
   }
   for (const kind of ["html", "react"] as const) {
     for (const comp of s.repos[kind].components) {
@@ -785,7 +872,11 @@ export function search(s: SnapshotStore, a: { query: string; limit?: number }, n
   if (files.length) lines.push("同じ名前のファイル:", "", ...files.map((f) => `- ${f}`), "");
   for (const h of hits) lines.push(`- [${h.title} / ${h.heading}](${h.url})（${KIND_LABEL[h.kind]}）`, `  ${h.snippet}`);
   const sources = hits.map((h): Source =>
-    h.kind !== "guide" && h.ref ? fileSource(s, h.kind, h.ref.dir, h.ref.file) : { kind: "site", title: h.title, url: h.url },
+    h.kind === "guide"
+      ? { kind: "site", title: h.title, url: h.url }
+      : h.ref
+        ? fileSource(s, h.kind, h.ref.dir, h.ref.file)
+        : { kind: "github", repo: h.kind, path: h.repoPath ?? "", sha: s.repos[h.kind].sha },
   );
   return finalize(lines.join("\n"), sources, s.manifest, now);
 }

@@ -1,5 +1,6 @@
 import { normalizeName } from "../catalog.js";
 import { githubPathUrl, REPOS } from "../repos/github.js";
+import { THEME_PLUGIN } from "../tokens/themePlugin.js";
 import type { Manifest, RepoKind } from "../types.js";
 import { UPDATE_COMMAND } from "../version.js";
 
@@ -7,7 +8,8 @@ export type Source =
   | { kind: "site"; title: string; url: string }
   /** path はリポジトリのルートからの相対パス（"src/components/button/button.css"、"src/global.css"） */
   | { kind: "github"; repo: RepoKind; path: string; sha?: string }
-  | { kind: "tokens"; version: string };
+  | { kind: "tokens"; version: string }
+  | { kind: "themePlugin"; version: string };
 
 export const MAX_CHARS = 20000;
 const STALE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -22,6 +24,8 @@ function sourceLine(s: Source): string {
     }
     case "tokens":
       return `出典: @digital-go-jp/design-tokens v${s.version}（MIT License）`;
+    case "themePlugin":
+      return `出典: ${THEME_PLUGIN} v${s.version}（MIT License）`;
   }
 }
 

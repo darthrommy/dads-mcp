@@ -16,13 +16,19 @@ const EXCLUDE: Record<RepoKind, RegExp> = {
   html: /(\.stories\.ts|\.(vrt|test|unit)\.js|\.mdx)$/,
   react: /\.mdx$/,
 };
-/** src/components の外から取り込むファイル（src/ からの相対パス） */
-const SHARED: Record<RepoKind, string[]> = {
-  html: ["global.css"],
-  react: [],
+/** src/components の外から取り込むファイル。保存するときの名前 → リポジトリのルートからの相対パス */
+export const SHARED: Record<RepoKind, Record<string, string>> = {
+  html: { "global.css": "src/global.css" },
+  react: {
+    "getting-started.mdx": "src/docs/getting-started.mdx",
+    "tailwind.config.js": "tailwind.config.js",
+    "globals.css": ".storybook/globals.css",
+    "using-with-react-v18.md": "docs/using-with-react-v18.md",
+    "package.json": "package.json",
+  },
 };
 const COMPONENT_PATH = /^[^/]+\/src\/components\/([^/]+)\/(.+)$/;
-const SRC_PATH = /^[^/]+\/src\/(.+)$/;
+const ROOT_PATH = /^[^/]+\/(.+)$/;
 
 export function tarballUrl(kind: RepoKind): string {
   return `https://codeload.github.com/${OWNER}/${REPOS[kind]}/tar.gz/refs/heads/main`;
@@ -38,20 +44,21 @@ export function githubFileUrl(kind: RepoKind, dir: string, file: string, sha?: s
 }
 
 export async function extractRepo(tgz: Buffer, kind: RepoKind): Promise<{ components: RepoComponent[]; shared: ComponentFile[] }> {
-  const isShared = (p: string) => {
-    const m = SRC_PATH.exec(p);
-    return !!m && SHARED[kind].includes(m[1]);
+  const sharedName = (p: string) => {
+    const rel = ROOT_PATH.exec(p)?.[1];
+    return Object.entries(SHARED[kind]).find(([, repoPath]) => repoPath === rel)?.[0];
   };
   const files = await readTarFiles(tgz, (p) => {
-    if (isShared(p)) return true;
+    if (sharedName(p)) return true;
     const m = COMPONENT_PATH.exec(p);
     return !!m && INCLUDE[kind].test(m[2]) && !EXCLUDE[kind].test(m[2]);
   });
   const byDir = new Map<string, RepoComponent>();
   const shared: ComponentFile[] = [];
   for (const [p, content] of files) {
-    if (isShared(p)) {
-      shared.push({ path: SRC_PATH.exec(p)![1], content });
+    const name = sharedName(p);
+    if (name) {
+      shared.push({ path: name, content });
       continue;
     }
     const [, dir, rel] = COMPONENT_PATH.exec(p)!;
@@ -81,5 +88,7 @@ export async function fetchRepo(http: Http, kind: RepoKind): Promise<RepoSnapsho
 /** 共通ファイルが上流で見つからなかったときの警告 */
 export function missingSharedWarnings(repo: RepoSnapshot): string[] {
   const have = new Set(repo.shared.map((f) => f.path));
-  return SHARED[repo.kind].filter((p) => !have.has(p)).map((p) => `${REPOS[repo.kind]} の src/${p} が見つかりません`);
+  return Object.entries(SHARED[repo.kind])
+    .filter(([name]) => !have.has(name))
+    .map(([, repoPath]) => `${REPOS[repo.kind]} の ${repoPath} が見つかりません`);
 }

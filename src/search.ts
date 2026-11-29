@@ -1,4 +1,5 @@
-import { githubFileUrl } from "./repos/github.js";
+import { plainMdx } from "./mdx.js";
+import { githubFileUrl, githubPathUrl, SHARED } from "./repos/github.js";
 import type { ComponentEntry, PageDoc, RepoKind, RepoSnapshot } from "./types.js";
 
 /** guide: ガイドラインサイトのページ。html / react: example components の .md */
@@ -12,11 +13,15 @@ export interface SearchDoc {
   markdown: string;
   /** リポジトリの文書のとき、コンポーネントのディレクトリとファイル */
   ref?: { dir: string; file: string };
+  /** 共通ファイルの文書のとき、リポジトリのルートからの相対パス */
+  repoPath?: string;
 }
 
 export interface SearchSection {
   kind: SearchKind;
   ref?: { dir: string; file: string };
+  /** 共通ファイルの文書のとき、リポジトリのルートからの相対パス */
+  repoPath?: string;
   path: string;
   url: string;
   title: string;
@@ -30,6 +35,8 @@ export interface SearchIndex {
 export interface SearchHit {
   kind: SearchKind;
   ref?: { dir: string; file: string };
+  /** 共通ファイルの文書のとき、リポジトリのルートからの相対パス */
+  repoPath?: string;
   title: string;
   heading: string;
   url: string;
@@ -56,7 +63,7 @@ function splitSections(page: SearchDoc): SearchSection[] {
   const flush = () => {
     const text = lines.join("\n").trim();
     if (text || heading !== page.title) {
-      sections.push({ kind: page.kind, ...(page.ref ? { ref: page.ref } : {}), path: page.path, url: page.url, title: page.title, heading, text });
+      sections.push({ kind: page.kind, ...(page.ref ? { ref: page.ref } : {}), ...(page.repoPath ? { repoPath: page.repoPath } : {}), path: page.path, url: page.url, title: page.title, heading, text });
     }
     lines = [];
   };
@@ -90,10 +97,22 @@ function countOf(hay: string, needle: string): number {
   return n;
 }
 
-/** example components の .md を検索対象の文書にする */
+/** example components の .md と、共通ファイルの .md / .mdx を検索対象の文書にする */
 export function repoSearchDocs(repos: RepoSnapshot[], components: ComponentEntry[]): SearchDoc[] {
   const docs: SearchDoc[] = [];
   for (const repo of repos) {
+    for (const f of repo.shared) {
+      const repoPath = SHARED[repo.kind][f.path];
+      if (!repoPath || !/\.mdx?$/.test(f.path)) continue;
+      docs.push({
+        kind: repo.kind,
+        repoPath,
+        path: `${repo.kind}/${f.path}`,
+        url: githubPathUrl(repo.kind, repoPath, repo.sha),
+        title: f.path,
+        markdown: plainMdx(f.content),
+      });
+    }
     for (const c of repo.components) {
       const entry = components.find((e) => (repo.kind === "html" ? e.htmlDir : e.reactDir) === c.dir);
       for (const f of c.files) {
@@ -150,6 +169,7 @@ export function searchIndex(index: SearchIndex, query: string, limit: number): S
     hits.push({
       kind: s.kind,
       ...(s.ref ? { ref: s.ref } : {}),
+      ...(s.repoPath ? { repoPath: s.repoPath } : {}),
       title: s.title,
       heading: s.heading,
       url: s.url,

@@ -14,7 +14,7 @@ An unofficial MCP server for the [Digital Agency Design System (DADS)](https://d
 | --- | --- |
 | `list_components` | コンポーネントの一覧 |
 | `get_component` | 1 つのコンポーネントの説明（概要・使い方・アクセシビリティ）と HTML / CSS / JavaScript / React のコード、作例が読み込むファイルの一覧、CSS から抜き出した属性とクラスの一覧（`parts: ["spec"]`）、ほかの部品との使い分けの抜粋（`parts: ["selection"]`）。HTML は代表の作例 1 つを返し、ほかの作例は `example` で 1 つずつ取れる |
-| `get_setup` | HTML 版を使うための共通の土台。フォント・tokens.css・global.css の読み込み順、global.css と tokens.css の変数の違い、global.css の本文 |
+| `get_setup` | HTML 版を使うための共通の土台。フォント・tokens.css・global.css の読み込み順、global.css と tokens.css の変数の違い、global.css の本文。`target: "react"` で、React 版の対応する版、Tailwind の設定、導入手順 |
 | `list_foundations` | 基本ルール（色・文字・余白・レイアウトなど）の項目一覧 |
 | `get_foundation` | 基本ルールの本文 |
 | `get_tokens` | デザイントークン（色・文字・角丸・影）の CSS 変数か JSON と、読み込み方法 |
@@ -79,6 +79,7 @@ npx -y --allow-git=root github:darthrommy/dads-mcp status   # 保存場所・取
 | HTML 版コンポーネント | [digital-go-jp/design-system-example-components-html](https://github.com/digital-go-jp/design-system-example-components-html) | MIT |
 | React 版コンポーネント | [digital-go-jp/design-system-example-components-react](https://github.com/digital-go-jp/design-system-example-components-react) | MIT |
 | デザイントークン | [@digital-go-jp/design-tokens](https://github.com/digital-go-jp/design-tokens) | MIT |
+| Tailwind のテーマプラグインの README | [@digital-go-jp/tailwind-theme-plugin](https://github.com/digital-go-jp/tailwind-theme-plugin) | MIT |
 | ガイドライン本文 | [デジタル庁デザインシステムβ版](https://design.digital.go.jp/dads/) | サイト上に明記なし |
 
 - ガイドライン本文はこのリポジトリに含めず、使う人の手元で取得してキャッシュします。

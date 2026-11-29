@@ -11,6 +11,8 @@ export const FILES = {
   tokensCss: path.join("tokens", "tokens.css"),
   tokensSimpleCss: path.join("tokens", "tokens-simple.css"),
   tokensJson: path.join("tokens", "tokens.json"),
+  /** 取得できなかったときはない */
+  themePlugin: "theme-plugin.json",
 } as const;
 
 export function pageFile(root: string, pagePath: string): string {

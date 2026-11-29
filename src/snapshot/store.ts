@@ -9,6 +9,7 @@ import {
   type RepoKind,
   type RepoSnapshot,
   SCHEMA_VERSION,
+  type ThemePlugin,
   type TokenSnapshot,
 } from "../types.js";
 import { CURRENT, FILES, parsePage, repoDir, sharedDir } from "./layout.js";
@@ -58,6 +59,7 @@ export class SnapshotStore {
     readonly search: SearchIndex,
     readonly repos: Record<RepoKind, RepoSnapshot>,
     pages: PageDoc[],
+    readonly themePlugin: ThemePlugin | undefined,
   ) {
     this.pages = new Map(pages.map((p) => [p.path, p]));
   }
@@ -99,7 +101,12 @@ export class SnapshotStore {
         html: await readRepo(root, "html", manifest.repos.html),
         react: await readRepo(root, "react", manifest.repos.react),
       };
-      return new SnapshotStore(root, manifest, components, tokens, search, repos, pages);
+      const plugin = await read(FILES.themePlugin).catch((e: NodeJS.ErrnoException) => {
+        if (e.code !== "ENOENT") throw e;
+        return undefined;
+      });
+      const themePlugin = plugin === undefined ? undefined : (JSON.parse(plugin) as ThemePlugin);
+      return new SnapshotStore(root, manifest, components, tokens, search, repos, pages, themePlugin);
     } catch (e) {
       console.error(`[dads-mcp] スナップショットが壊れているため取り直します: ${(e as Error).message}`);
       return null;

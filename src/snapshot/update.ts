@@ -8,7 +8,8 @@ import { buildSearchIndex, repoSearchDocs } from "../search.js";
 import { convertPage } from "../site/convert.js";
 import { filterPageUrls, parseSitemapLocs, SITE_BASE } from "../site/sitemap.js";
 import { fetchTokens } from "../tokens/fetch.js";
-import { type Manifest, type PageDoc, type RepoSnapshot, SCHEMA_VERSION } from "../types.js";
+import { fetchThemePlugin, THEME_PLUGIN } from "../tokens/themePlugin.js";
+import { type Manifest, type PageDoc, type RepoSnapshot, SCHEMA_VERSION, type ThemePlugin } from "../types.js";
 import { CURRENT, FILES, LOCK_FILE, pageFile, repoDir, serializePage, sharedDir } from "./layout.js";
 
 export class UpdateInProgressError extends Error {
@@ -177,6 +178,13 @@ export async function runUpdate(deps: UpdateDeps): Promise<Manifest> {
       throw new UpdateAbortedError(`コードまたはトークンを取得できませんでした: ${reason(e)}`, { cause: e });
     }
 
+    let themePlugin: ThemePlugin | undefined;
+    try {
+      themePlugin = await fetchThemePlugin(http);
+    } catch (e) {
+      warnings.push(`${THEME_PLUGIN} を取得できませんでした: ${reason(e)}`);
+    }
+
     const catalog = buildCatalog(pages, html.components, react.components, deps.overrides ?? defaultOverrides());
     warnings.push(...catalog.warnings, ...missingSharedWarnings(html), ...missingSharedWarnings(react));
 
@@ -190,6 +198,7 @@ export async function runUpdate(deps: UpdateDeps): Promise<Manifest> {
     await writeText(path.join(staging, FILES.tokensCss), tokens.css);
     await writeText(path.join(staging, FILES.tokensSimpleCss), tokens.simpleCss);
     await writeText(path.join(staging, FILES.tokensJson), JSON.stringify(tokens.json));
+    if (themePlugin) await writeText(path.join(staging, FILES.themePlugin), JSON.stringify(themePlugin));
     await writeText(path.join(staging, FILES.components), JSON.stringify(catalog.components, null, 2));
     await writeText(path.join(staging, FILES.search), JSON.stringify(buildSearchIndex(pages, repoSearchDocs([html, react], catalog.components))));
 

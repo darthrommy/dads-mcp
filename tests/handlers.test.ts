@@ -236,6 +236,34 @@ test("getSetup gives load order, the token gap and global.css without :root", ()
   expect(getSetup(store, { full: true }, now)).toContain("--color-primitive-blue-50: #e8f1fe");
 });
 
+test("getSetup for react gives versions, config and the React 18 notes", () => {
+  const out = getSetup(store, { target: "react" }, now);
+  const body = bodyOf(out);
+  for (const s of ["架空の設定", "架空の全体 CSS", "架空の手順です。", "架空の forwardRef の説明です。", "架空のプラグイン"]) expect(body).toContain(s);
+  expect(body).not.toContain("<Unstyled>");
+  expect(body).not.toContain("storybook/addon-docs");
+  expect(body).toContain("| react | ^19.0.0 |");
+  expect(body).toContain("| tailwindcss | ^3.4.19 |");
+  expect(body).toContain("| @digital-go-jp/tailwind-theme-plugin | ^1.0.1 |");
+  expect(body).toContain("9.0.0");
+  expect(body).toContain("^3.4.17 || ^4.0.0");
+  expect(body).toContain("メジャーバージョンが違います");
+  const src = sourcesOf(out);
+  for (const p of ["src/docs/getting-started.mdx", "tailwind.config.js", ".storybook/globals.css", "docs/using-with-react-v18.md", "package.json"]) {
+    expect(src).toContain(`/design-system-example-components-react/blob/${SHA}/${p}`);
+  }
+  expect(src).toContain("出典: @digital-go-jp/tailwind-theme-plugin v9.0.0（MIT License）");
+  expect(getSetup(store, {}, now)).toContain('get_setup(target: "react")');
+  expect(getComponent(store, { name: "button", parts: ["react"] }, now)).toContain('get_setup(target: "react")');
+});
+
+test("search finds the React setup documents", () => {
+  const out = search(store, { query: "fake-config" }, now);
+  expect(out).toContain(`/design-system-example-components-react/blob/${SHA}/src/docs/getting-started.mdx`);
+  expect(out).toContain("React版ドキュメント");
+  expect(search(store, { query: "tailwind.config.js" }, now)).toContain('get_setup(target: "react")');
+});
+
 test("getTokens explains what global.css lacks", () => {
   const out = getTokens(store, {}, now);
   expect(out).toContain("global.css");

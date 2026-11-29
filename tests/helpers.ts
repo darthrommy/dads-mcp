@@ -2,7 +2,7 @@ import { cpSync, mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as tar from "tar";
-import { REPOS } from "../src/repos/github.js";
+import { REPOS, SHARED } from "../src/repos/github.js";
 import type { RepoKind } from "../src/types.js";
 
 async function pack(cwd: string, entry: string): Promise<Buffer> {
@@ -15,7 +15,9 @@ export async function makeRepoTarball(kind: RepoKind): Promise<Buffer> {
   const dir = mkdtempSync(path.join(os.tmpdir(), "dads-tgz-"));
   const root = `${REPOS[kind]}-main`;
   cpSync(new URL(`./fixtures/repos/${kind}`, import.meta.url), path.join(dir, root, "src", "components"), { recursive: true });
-  if (kind === "html") cpSync(new URL("./fixtures/repos-shared/html/global.css", import.meta.url), path.join(dir, root, "src", "global.css"));
+  for (const [name, repoPath] of Object.entries(SHARED[kind])) {
+    cpSync(new URL(`./fixtures/repos-shared/${kind}/${name}`, import.meta.url), path.join(dir, root, ...repoPath.split("/")));
+  }
   return pack(dir, root);
 }
 
@@ -25,6 +27,13 @@ export async function makeTokensTarball(): Promise<Buffer> {
   cpSync(new URL("./fixtures/tokens/tokens.css", import.meta.url), path.join(dir, "package", "dist", "tokens.css"));
   cpSync(new URL("./fixtures/tokens/tokens-simple.css", import.meta.url), path.join(dir, "package", "dist", "tokens-simple.css"));
   writeFileSync(path.join(dir, "package", "package.json"), "{}");
+  return pack(dir, "package");
+}
+
+export async function makePluginTarball(): Promise<Buffer> {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "dads-plugin-"));
+  mkdirSync(path.join(dir, "package"), { recursive: true });
+  writeFileSync(path.join(dir, "package", "README.md"), "# 架空のプラグイン\n");
   return pack(dir, "package");
 }
 
@@ -50,6 +59,7 @@ export async function makeFakeHttp(override?: (url: string) => Promise<unknown> 
   const htmlTgz = await makeRepoTarball("html");
   const reactTgz = await makeRepoTarball("react");
   const tokensTgz = await makeTokensTarball();
+  const pluginTgz = await makePluginTarball();
   const sitemap = `<?xml version="1.0"?><urlset>${[...Object.keys(FIXTURE_PAGES), "components/test-button/changelog/", "search/"]
     .map((p) => `<url><loc>${SITE}${p}</loc></url>`)
     .join("")}</urlset>`;
@@ -70,6 +80,9 @@ export async function makeFakeHttp(override?: (url: string) => Promise<unknown> 
     if (url === "https://registry.npmjs.org/@digital-go-jp/design-tokens/latest")
       return { version: "2.1.0", dist: { tarball: "https://registry.example/tokens.tgz" } };
     if (url === "https://registry.example/tokens.tgz") return tokensTgz;
+    if (url === "https://registry.npmjs.org/@digital-go-jp/tailwind-theme-plugin/latest")
+      return { version: "9.0.0", peerDependencies: { tailwindcss: "^3.4.17 || ^4.0.0" }, dist: { tarball: "https://registry.example/tailwind-theme-plugin.tgz" } };
+    if (url === "https://registry.example/tailwind-theme-plugin.tgz") return pluginTgz;
     if (url.endsWith("/figma/tokens.json")) return readFileSync(fixtureText("tokens/tokens.json"), "utf8");
     throw new HttpError(404, url);
   };

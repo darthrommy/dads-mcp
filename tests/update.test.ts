@@ -27,6 +27,8 @@ test("writes a complete snapshot", async () => {
   expect(existsSync(path.join(cacheDir, CURRENT, "repos", "react", "TestButton", "TestButton.tsx"))).toBe(true);
   expect(existsSync(path.join(cacheDir, CURRENT, "repos", "react", "TestButton", "TestButton.stories.tsx"))).toBe(true);
   expect(readFileSync(path.join(cacheDir, CURRENT, "shared", "html", "global.css"), "utf8")).toContain(".dads-u-visually-hidden");
+  expect(readFileSync(path.join(cacheDir, CURRENT, "shared", "react", "tailwind.config.js"), "utf8")).toContain("架空の設定");
+  expect(JSON.parse(readFileSync(path.join(cacheDir, CURRENT, "theme-plugin.json"), "utf8"))).toEqual({ version: "9.0.0", peer: "^3.4.17 || ^4.0.0", readme: "# 架空のプラグイン\n" });
   expect(m.warnings.some((w) => w.includes("global.css"))).toBe(false);
   expect(existsSync(path.join(cacheDir, CURRENT, "tokens", "tokens.css"))).toBe(true);
   const index = JSON.parse(readFileSync(path.join(cacheDir, CURRENT, "search-index.json"), "utf8"));
@@ -35,6 +37,14 @@ test("writes a complete snapshot", async () => {
   const comps = JSON.parse(readFileSync(path.join(cacheDir, CURRENT, "components.json"), "utf8"));
   expect(comps[0]).toMatchObject({ slug: "test-button", htmlDir: "test-button", reactDir: "TestButton" });
   expect(existsSync(path.join(cacheDir, "update.lock"))).toBe(false);
+});
+
+test("a failure to fetch the theme plugin is a warning, not an abort", async () => {
+  const cacheDir = tmp();
+  const http = await makeFakeHttp((url) => (url.includes("tailwind-theme-plugin") ? Promise.reject(new HttpError(500, url)) : undefined));
+  const m = await runUpdate({ cacheDir, http });
+  expect(m.warnings.some((w) => w.includes("tailwind-theme-plugin"))).toBe(true);
+  expect(existsSync(path.join(cacheDir, CURRENT, "theme-plugin.json"))).toBe(false);
 });
 
 test("aborts when 20% or more pages fail", async () => {

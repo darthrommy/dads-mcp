@@ -122,8 +122,12 @@ export function createServer(getStore: Provider, now: () => Date = () => new Dat
     "get_setup",
     {
       description:
-        "HTML 版コンポーネントを使うための共通の土台を返します。フォント・tokens.css・global.css の読み込み順、global.css と tokens.css にある変数の違い、global.css の本文（リセット、リンク、フォーカス、.dads-u- のユーティリティクラス）。",
+        "コンポーネントを使うための共通の土台を返します。React 版は target: react を指定します。HTML 版では、フォント・tokens.css・global.css の読み込み順、global.css と tokens.css にある変数の違い、global.css の本文（リセット、リンク、フォーカス、.dads-u- のユーティリティクラス）。",
       inputSchema: {
+        target: z
+          .enum(["html", "react"])
+          .optional()
+          .describe("省略時は html。react なら、対応する版、Tailwind の設定、全体 CSS、導入手順、React 18 で使うときの注意を返す（full と from_line は使わない）"),
         full: z
           .boolean()
           .optional()

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildCatalog } from "../../src/catalog.js";
+import { SHARED } from "../../src/repos/github.js";
 import { buildSearchIndex, repoSearchDocs } from "../../src/search.js";
 import { CURRENT, FILES, pageFile, repoDir, serializePage, sharedDir } from "../../src/snapshot/layout.js";
 import { type Manifest, type PageDoc, type RepoComponent, SCHEMA_VERSION } from "../../src/types.js";
@@ -179,6 +180,12 @@ export async function writeFixtureSnapshot(cacheDir: string, opts: { fetchedAt?:
   for (const kind of ["html", "react"] as const)
     for (const c of repos[kind]) for (const f of c.files) await put(path.join(repoDir(root, kind), c.dir, f.path), f.content);
   await put(path.join(sharedDir(root, "html"), "global.css"), FIXTURE_GLOBAL_CSS);
+  const reactShared = Object.keys(SHARED.react).map((name) => ({
+    path: name,
+    content: readFileSync(new URL(`./repos-shared/react/${name}`, import.meta.url), "utf8"),
+  }));
+  for (const f of reactShared) await put(path.join(sharedDir(root, "react"), f.path), f.content);
+  await put(path.join(root, FILES.themePlugin), JSON.stringify({ version: "9.0.0", peer: "^3.4.17 || ^4.0.0", readme: "# 架空のプラグイン\n" }));
   const fx = (f: string) => readFileSync(new URL(`./tokens/${f}`, import.meta.url), "utf8");
   await put(path.join(root, FILES.tokensCss), fx("tokens.css"));
   await put(path.join(root, FILES.tokensSimpleCss), fx("tokens-simple.css"));
@@ -188,7 +195,7 @@ export async function writeFixtureSnapshot(cacheDir: string, opts: { fetchedAt?:
   const docs = repoSearchDocs(
     [
       { kind: "html", sha: SNAPSHOT_SHA, components: repos.html, shared: [] },
-      { kind: "react", sha: SNAPSHOT_SHA, components: repos.react, shared: [] },
+      { kind: "react", sha: SNAPSHOT_SHA, components: repos.react, shared: reactShared },
     ],
     catalog.components,
   );
