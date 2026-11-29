@@ -1,7 +1,11 @@
+import { load } from "cheerio";
+
 export interface SpecAttribute {
   name: string;
   /** 空なら、付けるかどうかだけで切り替わる属性 */
   values: string[];
+  /** CSS になく、作例にだけある値 */
+  exampleOnly?: string[];
 }
 
 export interface SpecBlock {
@@ -19,9 +23,14 @@ const ATTR = /\[\s*((?:data|aria)-[\w-]+)\s*(?:([~|^$*]?=)\s*(?:"([^"]*)"|'([^']
 const CLASS = /\.(-?[_a-zA-Z][\w-]*)/g;
 const byText = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
 
-/** CSS のセレクタから data-* / aria-* 属性とその値、dads- で始まる BEM のクラスを抜き出す */
-export function extractSpec(cssFiles: string[]): Spec {
+/**
+ * CSS のセレクタから data-* / aria-* 属性とその値、dads- で始まる BEM のクラスを抜き出す。
+ * examples（作例の HTML）があれば、同じクラスの要素にだけ出てくる値も加える
+ */
+export function extractSpec(cssFiles: string[], examples: string[] = []): Spec {
   const attrs = new Map<string, Set<string>>();
+  // 属性と、同じ複合セレクタに書かれたクラス
+  const owners = new Map<string, Set<string>>();
   const blocks = new Map<string, { elements: Set<string>; modifiers: Set<string> }>();
   for (const css of cssFiles) {
     const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -32,6 +41,14 @@ export function extractSpec(cssFiles: string[]): Spec {
         const value = m[3] ?? m[4] ?? m[5];
         if (value !== undefined) values.add(m[2] === "=" ? value : `${m[2]}${value}`);
         attrs.set(m[1], values);
+      }
+      for (const compound of prelude.split(/[\s>+~,]+(?![^[]*\])/)) {
+        const classes = [...compound.matchAll(CLASS)].map(([, n]) => n).filter((n) => n.startsWith("dads-"));
+        for (const [, attr] of compound.matchAll(ATTR)) {
+          const set = owners.get(attr) ?? new Set<string>();
+          for (const n of classes) set.add(n);
+          owners.set(attr, set);
+        }
       }
       for (const [, name] of prelude.matchAll(CLASS)) {
         if (!name.startsWith("dads-") || name.startsWith("dads-u-")) continue;
@@ -45,8 +62,24 @@ export function extractSpec(cssFiles: string[]): Spec {
       }
     }
   }
+  const seen = new Map<string, Set<string>>();
+  for (const html of examples) {
+    const $ = load(html);
+    for (const [attr, classes] of owners) {
+      if (!attrs.get(attr)?.size) continue;
+      for (const cls of classes) {
+        $(`.${cls}[${attr}]`).each((_, el) => {
+          const v = $(el).attr(attr);
+          if (v) seen.set(attr, (seen.get(attr) ?? new Set<string>()).add(v));
+        });
+      }
+    }
+  }
   const attributes = [...attrs]
-    .map(([name, values]) => ({ name, values: [...values].sort(byText) }))
+    .map(([name, values]): SpecAttribute => {
+      const extra = [...(seen.get(name) ?? [])].filter((v) => !values.has(v)).sort(byText);
+      return { name, values: [...values].sort(byText), ...(extra.length ? { exampleOnly: extra } : {}) };
+    })
     .sort((a, b) => Number(a.name.startsWith("aria-")) - Number(b.name.startsWith("aria-")) || byText(a.name, b.name));
   return {
     attributes,
@@ -57,10 +90,13 @@ export function extractSpec(cssFiles: string[]): Spec {
 }
 
 export function formatSpec(spec: Spec): string {
-  const lines = ["CSS のセレクタから機械的に抜き出した属性とクラスです。値が「（値なし）」の属性は、付けるかどうかで見た目が変わります。"];
+  const lines = ["CSS のセレクタから機械的に抜き出した属性とクラスです。値が「（値なし）」の属性は、付けるかどうかで見た目が変わります。「（作例のみ）」は CSS のセレクタになく、作例の HTML に出てくる値です（既定の見た目など）。"];
   if (spec.attributes.length) {
     lines.push("", "| 属性 | 値 |", "| --- | --- |");
-    for (const a of spec.attributes) lines.push(`| ${a.name} | ${a.values.length ? a.values.join(", ") : "（値なし）"} |`);
+    for (const a of spec.attributes) {
+      const values = [...a.values, ...(a.exampleOnly ?? []).map((v) => `${v}（作例のみ）`)];
+      lines.push(`| ${a.name} | ${values.length ? values.join(", ") : "（値なし）"} |`);
+    }
   }
   if (spec.blocks.length) {
     lines.push("", "| クラス | 要素（__） | 修飾子（--） |", "| --- | --- | --- |");

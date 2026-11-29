@@ -75,5 +75,6 @@ export interface ThemePlugin {
  * 2: shared/（global.css）、HTML 版の .js、React 版の .stories.tsx、検索索引のリポジトリ文書を追加
  * 3: shared/react（導入手順と設定）、theme-plugin.json を追加。お知らせの枠の変換を変更
  * 4: shared/react/postcss.config.js と、theme-plugin.json の migration を追加
+ * 5: 検索索引からリンク先と画像のパスを除いた
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;

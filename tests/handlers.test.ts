@@ -524,3 +524,15 @@ test("the summary is always attributed", () => {
   const out = getComponent(store, { name: "button", parts: ["js"] }, now);
   expect(sourcesOf(out)).toContain("https://design.digital.go.jp/dads/components/button/");
 });
+
+test("search lists matching React setup files even when pages match", () => {
+  const out = search(store, { query: "架空" }, now);
+  expect(out).toContain("の検索結果（");
+  expect(out).toContain("MIGRATION.md（React 版の設定）");
+});
+
+test("search with several words and no match gives the count of each word", () => {
+  const out = search(store, { query: "ボタン 存在しない語" }, now);
+  expect(out).toMatch(/「ボタン」[1-9]\d* 件/);
+  expect(out).toContain("「存在しない語」0 件");
+});

@@ -546,7 +546,7 @@ export function getComponent(
         items.push({
           kind: "content",
           lang: "",
-          body: formatSpec(extractSpec(css.map((f) => f.content))),
+          body: formatSpec(extractSpec(css.map((f) => f.content), parsed.map((p) => p.snippet))),
           sources: css.map((f) => fileSource(s, "html", c.htmlDir!, f.path)),
           label: PART_LABEL.spec,
           hint: `get_component(${quote(c.slug)}, parts: ["spec"])`,
@@ -913,13 +913,13 @@ function fileMatches(s: SnapshotStore, query: string): string[] {
   return out;
 }
 
-/** ページが見つからないときに、get_setup(target: "react") の返答に載る文書から、検索語をすべて含むものを探す */
+/** get_setup(target: "react") の返答に載る、検索索引にない文書から、検索語をすべて含むものを探す */
 function setupMatches(s: SnapshotStore, query: string): string[] {
   const norm = (t: string) => t.normalize("NFKC").toLowerCase();
   const terms = norm(query).split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
   const files = [
-    ...s.repos.react.shared.filter((f) => f.path !== "package.json").map((f) => ({ name: f.path, text: f.content })),
+    ...s.repos.react.shared.filter((f) => f.path !== "package.json" && !/\.mdx?$/.test(f.path)).map((f) => ({ name: f.path, text: f.content })),
     ...(s.themePlugin
       ? [
           { name: `${THEME_PLUGIN} の README`, text: s.themePlugin.readme },
@@ -936,16 +936,20 @@ export function search(s: SnapshotStore, a: { query: string; limit?: number }, n
   const limit = Math.min(Math.max(a.limit ?? 10, 1), 50);
   const hits = searchIndex(s.search, a.query, limit);
   const files = fileMatches(s, a.query);
+  const setup = setupMatches(s, a.query);
+  const setupList = ["React 版の設定の中に一致があります:", "", ...setup.map((f) => `- ${f}`)];
   if (hits.length === 0 && files.length === 0) {
-    const setup = setupMatches(s, a.query);
+    const terms = [...new Set(a.query.split(/\s+/).filter(Boolean))];
+    const counts = terms.map((t) => `「${t}」${searchIndex(s.search, t, Number.POSITIVE_INFINITY).length} 件`);
     const next = setup.length
-      ? ["React 版の設定の中に一致があります:", "", ...setup.map((f) => `- ${f}`)].join("\n")
-      : "言い換えるか語を減らして検索するか、`list_components` と `list_foundations` の一覧から探してください。";
+      ? setupList.join("\n")
+      : `${terms.length > 1 ? `語ごとの件数: ${counts.join("、")}\n\n` : ""}言い換えるか語を減らして検索するか、\`list_components\` と \`list_foundations\` の一覧から探してください。`;
     return finalize(`「${a.query}」に一致するページはありませんでした。\n\n${next}`, [topSource(s)], s.manifest, now);
   }
   const lines = [`# 「${a.query}」の検索結果（${hits.length} 件）`, ""];
   if (files.length) lines.push("同じ名前のファイル:", "", ...files.map((f) => `- ${f}`), "");
   for (const h of hits) lines.push(`- [${h.title} / ${h.heading}](${h.url})（${KIND_LABEL[h.kind]}）`, `  ${h.snippet}`);
+  if (setup.length) lines.push("", ...setupList);
   const sources = hits.map((h): Source =>
     h.kind === "guide"
       ? { kind: "site", title: h.title, url: h.url }

@@ -107,3 +107,13 @@ test("ascii terms inside a longer word rank below whole-word matches", () => {
   ]);
   expect(searchIndex(idx, "lang", 10).map((h) => h.title)).toEqual(["架空の手引き", "fake-langs"]);
 });
+
+test("link targets and image paths are not searched", () => {
+  const idx = buildSearchIndex([
+    doc("components/fake", "架空", "# 架空\n\n## [架空の見出し](https://example.com/zzz/)\n\n[![架空の絵](https://example.com/zzz.png)](https://example.com/zzz/) の説明。[架空の語](https://example.com/zzz/)"),
+  ]);
+  expect(searchIndex(idx, "zzz", 10)).toEqual([]);
+  const [hit] = searchIndex(idx, "架空の語", 10);
+  expect(hit.heading).toBe("架空の見出し");
+  expect(hit.snippet).toContain("架空の絵 の説明。架空の語");
+});

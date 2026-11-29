@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { extractSpec } from "../src/spec.js";
+import { extractSpec, formatSpec } from "../src/spec.js";
 
 const css = `/* .dads-ignored[data-ignored="x"] */
 .dads-heading { color: red; }
@@ -30,4 +30,16 @@ test("merges several files", () => {
   const spec = extractSpec(['.dads-a[data-x="1"] {}', '.dads-a[data-x="2"] .dads-a__b {}']);
   expect(spec.attributes).toEqual([{ name: "data-x", values: ["1", "2"] }]);
   expect(spec.blocks).toEqual([{ block: "dads-a", elements: ["b"], modifiers: [] }]);
+});
+
+test("adds the attribute values that only appear in the examples", () => {
+  const spec = extractSpec(
+    ['.dads-a[data-color="blue"] {} .dads-a[data-on] {} .dads-a .dads-b {}'],
+    [
+      '<div class="dads-a" data-color="gray" data-on="x"><span class="dads-b" data-color="red"></span></div>',
+      '<div class="dads-a" data-color="blue" data-free="1"></div>',
+    ],
+  );
+  expect(spec.attributes).toEqual([{ name: "data-color", values: ["blue"], exampleOnly: ["gray"] }, { name: "data-on", values: [] }]);
+  expect(formatSpec(spec)).toContain("| data-color | blue, gray（作例のみ） |");
 });

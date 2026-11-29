@@ -56,6 +56,13 @@ function bigrams(s: string): Set<string> {
   return out;
 }
 
+/** リンクと画像を、文字列だけにする。URL や画像のパスに検索語が当たらないようにする */
+function stripTargets(md: string): string {
+  const link = /!?\[((?:[^[\]]|\\[[\]])*)\]\([^()\s]+(?:\s+"[^"]*")?\)/g;
+  // [![代替](画像)](リンク) は、内側、外側の順に外れる
+  return md.replace(link, "$1").replace(link, "$1");
+}
+
 function splitSections(page: SearchDoc): SearchSection[] {
   const sections: SearchSection[] = [];
   let heading = page.title;
@@ -67,7 +74,7 @@ function splitSections(page: SearchDoc): SearchSection[] {
     }
     lines = [];
   };
-  for (const line of page.markdown.split("\n")) {
+  for (const line of stripTargets(page.markdown).split("\n")) {
     const h = /^(#{1,3})\s+(.*)$/.exec(line);
     if (h && h[1] === "#") continue;
     if (h) {
