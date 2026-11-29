@@ -42,7 +42,7 @@ test("parseExample splits head and body", () => {
 
 test("parseExample keeps fragments as they are", () => {
   const ex = parseExample("button", "fragment.html", "\n<p>架空の断片</p>\n");
-  expect(ex).toEqual({ file: "fragment.html", title: undefined, deps: [], snippet: "<p>架空の断片</p>" });
+  expect(ex).toEqual({ file: "fragment.html", title: undefined, deps: [], snippet: "<p>架空の断片</p>", untypedButtons: 0 });
 });
 
 test("parseExample keeps absolute script and stylesheet urls", () => {
@@ -89,4 +89,14 @@ test("fontLinkTags keeps preconnect links", () => {
     '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
     '<link href="https://fonts.googleapis.com/css2?family=Fake+Sans" rel="stylesheet">',
   ]);
+});
+
+test("pickRepresentative prefers the first example the docs link to", () => {
+  expect(pickRepresentative(["a.html", "playground.html", "single.html"], ["missing.html", "single.html"])).toBe("single.html");
+  expect(pickRepresentative(["a.html", "playground.html"], ["missing.html"])).toBe("playground.html");
+});
+
+test("parseExample counts buttons without a type", () => {
+  const ex = parseExample("x", "a.html", '<html><head></head><body><button>a</button><button type="button">b</button><BUTTON class="c">c</BUTTON></body></html>');
+  expect(ex.untypedButtons).toBe(2);
 });

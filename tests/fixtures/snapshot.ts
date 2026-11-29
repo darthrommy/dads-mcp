@@ -20,11 +20,24 @@ const page = (p: string, title: string, body: string, resourceLinks: PageDoc["re
 
 export const SNAPSHOT_PAGES: PageDoc[] = [
   page("index", "デジタル庁デザインシステムβ版", "架空のトップページです。"),
-  page("components/button", "ボタン（概要）", "ボタンは架空の操作部品です。二文目です。"),
+  page("components/button", "ボタン（概要）", [
+    "ボタンは架空の操作部品です。二文目です。",
+    "## 注意が必要なケース",
+    "架空の注意です。",
+    "### 架空の小見出し",
+    "架空の続きです。",
+    "## 架空のほかの節",
+    "架空のほかの本文です。",
+    "## 関連コンポーネント",
+    "架空の関連です。",
+  ].join("\n\n")),
   page("components/button/usage", "ボタン（使い方）", "## 無効状態\n\n架空の使い方の本文です。"),
   page("components/button/accessibility", "ボタン（アクセシビリティ）", "架空のアクセシビリティ本文です。"),
   page("components/breadcrumb", "パンくずリスト（概要）", "パンくずリストは架空です。", { html: "breadcrumbs", react: "Breadcrumbs" }),
   page("components/table", "テーブル／データテーブル（概要）", "テーブルは架空です。"),
+  page("components/long-usage", "長い使い方（概要）", "長い使い方は架空です。"),
+  page("components/long-usage/usage", "長い使い方（使い方）", Array.from({ length: 1200 }, (_, i) => `架空の長い使い方の行 ${i + 1}`).join("\n")),
+  page("foundations/card-text", "カードの文字", "架空のカードの文字の本文です。"),
   page("foundations/color", "カラー", "架空のカラー本文です。"),
   page("foundations/color/color-palette", "カラーパレット", "架空のパレット本文です。"),
   page("foundations/spacing", "スペーシング", "架空の余白の本文です。"),
@@ -70,9 +83,23 @@ const repos: Record<"html" | "react", RepoComponent[]> = {
     {
       dir: "button",
       files: [
-        { path: "button.css", content: '.dads-button { color: blue; }\n.dads-button[data-size="sm"] {}\n.dads-button[data-size="lg"] .dads-button__label {}\n' },
+        { path: "button.css", content: '.dads-button { color: blue; }\n.dads-button[data-size="sm"] {}\n.dads-button[data-size="lg"] .dads-button__label {}\n.dads-button::before { content: ""; z-index: -1; }\n' },
         { path: "button.js", content: "// 架空のスクリプト\n" },
-        { path: "button.md", content: "## 仕様（架空）\n\n架空の aria-pressed の説明です。" },
+        {
+          path: "button.md",
+          content: [
+            "## 仕様（架空）",
+            "",
+            "架空の aria-pressed の説明です。",
+            "",
+            "[基本](./playground.html#a)、[リンク付き](./with-link.html#b)、[Storybook](./button.stories.ts?controls#c)、[文書](?path=/docs/components-button--docs)、[パンくず](../breadcrumbs/breadcrumbs.md)、[外](https://example.com/x)",
+            "",
+            "[Playground](./button.stories.ts?controls#d)",
+            "",
+            "- [Bullet](?path=/docs/components-button--bullet)",
+          ].join("\n"),
+        },
+        { path: "button.stories.css", content: ".sb-story { margin: 0; }\n.dads-heading { color: red; }\n" },
         {
           path: "huge.html",
           content: exampleDoc(
@@ -89,13 +116,19 @@ const repos: Record<"html" | "react", RepoComponent[]> = {
           path: "with-link.html",
           content: exampleDoc(
             "リンク付き（架空）",
-            ['<link rel="stylesheet" href="button.css">', '<link rel="stylesheet" href="../breadcrumbs/breadcrumbs.css">', '<script type="module" src="button.js"></script>'],
+            [
+              '<link rel="stylesheet" href="button.css">',
+              '<link rel="stylesheet" href="button.stories.css">',
+              '<link rel="stylesheet" href="../breadcrumbs/breadcrumbs.css">',
+              '<script type="module" src="button.js"></script>',
+            ],
             '<a class="dads-button" href="#">架空のリンク</a>',
           ),
         },
       ],
     },
     { dir: "breadcrumbs", files: [{ path: "breadcrumbs.md", content: "## 架空" }] },
+    { dir: "long-usage", files: [{ path: "long-usage.css", content: ".dads-long-usage { color: green; }\n" }] },
   ],
   react: [
     {
@@ -103,10 +136,26 @@ const repos: Record<"html" | "react", RepoComponent[]> = {
       files: [
         { path: "Button.stories.tsx", content: "export const Story = () => null; // 架空のボタン作例" },
         { path: "Button.tsx", content: "export const Button = () => null;" },
+        { path: "button.css", content: ".react-only { color: purple; }\n" },
         { path: "index.ts", content: "export * from './Button';" },
       ],
     },
     { dir: "Breadcrumbs", files: [{ path: "Breadcrumbs.tsx", content: "export const Breadcrumbs = () => null;" }] },
+    {
+      dir: "Panel",
+      files: [
+        { path: "Panel.stories.tsx", content: "import { Button } from '../Button';\nexport const Story = () => null;" },
+        { path: "Panel.test.tsx", content: "// 架空のテスト\nimport { Card } from '../Card';" },
+        {
+          path: "Panel.tsx",
+          content:
+            "import { useState } from 'react';\nimport { Slot } from '../Slot';\nimport { Button, type ButtonProps } from '../Button';\nimport { usePanel } from './usePanel';\nexport const Panel = () => null;",
+        },
+        { path: "component-spec.md", content: "# 架空のパネル仕様" },
+        { path: "index.ts", content: "export * from './Panel';" },
+        { path: "usePanel.ts", content: "export const usePanel = () => null;" },
+      ],
+    },
     {
       dir: "Card",
       files: [

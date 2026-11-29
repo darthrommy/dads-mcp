@@ -74,7 +74,21 @@ function splitSections(page: SearchDoc): SearchSection[] {
   return sections;
 }
 
-const countOf = (hay: string, needle: string) => hay.split(needle).length - 1;
+const KATAKANA = /^[゠-ヿー]+$/;
+const isKatakana = (ch: string | undefined) => ch !== undefined && KATAKANA.test(ch);
+
+/**
+ * needle の出現数。カタカナだけの語が、より長いカタカナ語の一部として出てくるとき
+ * （「グラフ」が「タイポグラフィ」の中にあるなど）は 0.1 と数える
+ */
+function countOf(hay: string, needle: string): number {
+  if (!KATAKANA.test(needle)) return hay.split(needle).length - 1;
+  let n = 0;
+  for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) {
+    n += isKatakana(hay[i - 1]) || isKatakana(hay[i + needle.length]) ? 0.1 : 1;
+  }
+  return n;
+}
 
 /** example components の .md を検索対象の文書にする */
 export function repoSearchDocs(repos: RepoSnapshot[], components: ComponentEntry[]): SearchDoc[] {
@@ -131,7 +145,7 @@ export function searchIndex(index: SearchIndex, query: string, limit: number): S
     let score = 0;
     for (const t of terms) {
       score += countOf(text, t);
-      if (title.includes(t) || heading.includes(t)) score += 3;
+      if (countOf(title, t) >= 1 || countOf(heading, t) >= 1) score += 3;
     }
     hits.push({
       kind: s.kind,

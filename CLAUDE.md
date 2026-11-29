@@ -7,6 +7,7 @@
 - `npm test`: フィクスチャを使うテスト。ネットワークに出ない
 - `npm run test:live`: 実サイトから取得して変換できるか確かめる。週 1 回の Live site check はこれを動かしている
 - `npm run typecheck`、`npm run build`
+- `npm run dev:proxy`: 開発用の MCP プロキシ（`scripts/dev-proxy.ts`）。`dist/` が変わるとサーバーを起動し直し、クライアントにツール一覧の変更を通知する。試す側のセッションに登録しておけば、`npm run build` のたびに再接続しなくてよい
 - Node.js 22 以上
 
 ## 守ること

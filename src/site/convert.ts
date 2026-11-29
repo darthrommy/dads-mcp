@@ -43,6 +43,15 @@ export function convertPage(html: string, url: string): PageDoc {
   });
 
   body.find("svg, style, script, nav, .dads-main__toc, .dads-main__tabs, .dads-main__header").remove();
+  // お知らせの枠は見出しの中に <div> があり、そのまま変換すると空の見出しになる
+  body.find(".dads-notification-banner").each((_, el) => {
+    const banner = $(el);
+    const heading = banner.find(".dads-notification-banner__heading").first();
+    const quote = $("<blockquote></blockquote>");
+    if (heading.text().trim()) quote.append($("<p></p>").append($("<strong></strong>").text(heading.text().trim())));
+    quote.append(banner.find(".dads-notification-banner__body").first().contents());
+    if (quote.text().trim()) banner.replaceWith(quote);
+  });
   body.find("img[src]").each((_, el) => {
     $(el).attr("src", absolutize($(el).attr("src")!));
   });

@@ -63,3 +63,10 @@ test("tokenUsage", () => {
   expect(tokenUsage("2.1.0")).toContain("design-tokens@2.1.0/dist/tokens.css");
   expect(tokenUsage("2.1.0")).toContain("npm install @digital-go-jp/design-tokens");
 });
+
+test("contrastRatio follows WCAG relative luminance", async () => {
+  const { contrastRatio } = await import("../src/tokens/select.js");
+  expect(contrastRatio("#ffffff", "#000000")).toBeCloseTo(21, 5);
+  expect(contrastRatio("#fff", "#fff")).toBeCloseTo(1, 5);
+  expect(contrastRatio("#767676", "#ffffff")).toBeCloseTo(4.54, 2);
+});

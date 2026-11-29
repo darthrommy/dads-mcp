@@ -280,3 +280,182 @@ test("search by file name points to the tool that returns the file", () => {
   expect(search(store, { query: "global.css" }, now)).not.toContain("一致するページはありませんでした");
   expect(search(store, { query: "button.css" }, now)).toContain('get_component("button", file: "button.css")');
 });
+
+test("examples with untyped buttons get a note about forms", () => {
+  expect(bodyOf(getComponent(store, { name: "button" }, now))).toContain('type="button"');
+  expect(bodyOf(getComponent(store, { name: "button" }, now))).toContain("type 属性がありません");
+  expect(bodyOf(getComponent(store, { name: "button", example: "with-link" }, now))).not.toContain("type 属性がありません");
+});
+
+test("Storybook stylesheets are kept out of css and spec and marked in the file list", () => {
+  const css = bodyOf(getComponent(store, { name: "button", parts: ["css"] }, now));
+  expect(css).not.toContain(".sb-story");
+  expect(css).toMatch(/button\.stories\.css[^\n]*Storybook/);
+  expect(bodyOf(getComponent(store, { name: "button", parts: ["spec"] }, now))).not.toContain("dads-heading");
+});
+
+test("examples say their paths follow the repository layout", () => {
+  expect(bodyOf(getComponent(store, { name: "button" }, now))).toContain("src/components/");
+});
+
+test("code is kept before guideline text when over the limit", () => {
+  const body = bodyOf(getComponent(store, { name: "long-usage", parts: ["usage", "css"] }, now));
+  expect(body).toContain(".dads-long-usage { color: green; }");
+  expect(body).toContain('get_component("long-usage", parts: ["usage"])');
+});
+
+test("links in repository docs are rewritten to calls or plain text", () => {
+  const body = bodyOf(getComponent(store, { name: "button" }, now));
+  expect(body).toContain('リンク付き（`example: "with-link"`）');
+  expect(body).toContain('パンくず（`get_component("breadcrumb", file: "breadcrumbs.md")`）');
+  expect(body).toContain("[外](https://example.com/x)");
+  expect(body).not.toContain("stories.ts?controls");
+  expect(body).not.toContain("?path=");
+  expect(body).toContain("、Storybook、文書、");
+});
+
+test("an answer that reaches the end of a file says so", () => {
+  const raw = store.repos.html.components.find((c) => c.dir === "button")!.files.find((f) => f.path === "huge.html")!.content.split("\n");
+  const body = bodyOf(getComponent(store, { name: "button", file: "huge.html", from_line: raw.length - 5 }, now));
+  expect(body).toContain(`${raw.length - 1} 行目まで。ファイルの終わりです`);
+});
+
+test("getSetup says the examples need a local server", () => {
+  expect(bodyOf(getSetup(store, {}, now))).toContain("file://");
+});
+
+test("lines that held only a Storybook link are dropped", () => {
+  const body = bodyOf(getComponent(store, { name: "button" }, now));
+  expect(body.split("\n").map((l) => l.trim())).not.toContain("Playground");
+  expect(body.split("\n").map((l) => l.trim())).not.toContain("- Bullet");
+});
+
+test("color tokens carry contrast ratios against white and black", () => {
+  const out = getTokens(store, { category: "color" }, now);
+  expect(out).toMatch(/--color-primitive-blue-50: #e8f1fe; \/\* 白 1\.\d\d \/ 黒 \d+\.\d\d \*\//);
+  expect(out).toMatch(/--color-neutral-white: #ffffff; \/\* 白 1\.00 \/ 黒 21\.00 \*\//);
+  expect(out).toContain("コントラスト比");
+  expect(getTokens(store, { category: "radius" }, now)).not.toContain("/* 白");
+});
+
+test("css that puts pseudo-elements at z-index -1 gets a note about stacking", () => {
+  expect(bodyOf(getComponent(store, { name: "button", parts: ["css"] }, now))).toContain("isolation: isolate");
+  expect(bodyOf(getComponent(store, { name: "long-usage", parts: ["css"] }, now))).not.toContain("isolation: isolate");
+});
+
+test("the stacking note is also shown when the css is fetched with file and from_line", () => {
+  for (const from_line of [undefined, 2]) {
+    expect(bodyOf(getComponent(store, { name: "button", file: "button.css", from_line }, now))).toContain("isolation: isolate");
+  }
+});
+
+test("react part puts the implementation first and only names the tests", () => {
+  const body = bodyOf(getComponent(store, { name: "panel", parts: ["react"] }, now));
+  const at = (f: string) => body.indexOf(`### ${f}`);
+  expect(at("Panel.tsx")).toBeGreaterThan(0);
+  expect(at("Panel.tsx")).toBeLessThan(at("usePanel.ts"));
+  expect(at("usePanel.ts")).toBeLessThan(at("index.ts"));
+  expect(at("index.ts")).toBeLessThan(at("component-spec.md"));
+  expect(at("Panel.test.tsx")).toBe(-1);
+  expect(body).not.toContain("架空のテスト");
+  expect(body).toContain('get_component("panel", file: "Panel.test.tsx")');
+});
+
+test("react part lists the components it imports, ignoring tests and stories", () => {
+  const body = bodyOf(getComponent(store, { name: "panel", parts: ["react"] }, now));
+  expect(body).toContain('Button: `get_component("button", parts: ["react"])`');
+  expect(body).toContain("Slot（スナップショットにありません）");
+  expect(body).not.toMatch(/^- Card/m);
+});
+
+test("the html file list is left out when only react is requested", () => {
+  expect(bodyOf(getComponent(store, { name: "button", parts: ["react"] }, now))).not.toContain("## 読み込むファイル");
+  expect(bodyOf(getComponent(store, { name: "button", parts: ["react", "css"] }, now))).toContain("## 読み込むファイル");
+});
+
+test("selection part returns only the sections about choosing a component", () => {
+  const out = getComponent(store, { name: "button", parts: ["selection"] }, now);
+  const body = bodyOf(out);
+  for (const s of ["架空の注意です。", "架空の続きです。", "架空の関連です。"]) expect(body).toContain(s);
+  expect(body).not.toContain("架空のほかの本文です。");
+  expect(body).not.toContain("二文目です。");
+  expect(body).not.toContain("## 読み込むファイル");
+  expect(sourcesOf(out)).toContain("https://design.digital.go.jp/dads/components/button/ ");
+  expect(getComponent(store, { name: "breadcrumb", parts: ["selection"] }, now)).toContain("（selection はありません）");
+});
+
+test("a component without a guideline page points to foundations with the same word", () => {
+  expect(bodyOf(getComponent(store, { name: "card" }, now))).toContain('get_foundation("card-text")');
+  expect(bodyOf(getComponent(store, { name: "button" }, now))).not.toContain("get_foundation(");
+});
+
+test("getSetup full continues with from_line down to the last line", () => {
+  const file = store.repos.html.shared[0];
+  const original = file.content;
+  const total = 1500;
+  file.content = Array.from({ length: total }, (_, i) => `.fake-${i + 1} { color: red; }`).join("\n") + "\n";
+  try {
+    const seen: string[] = [];
+    let from: number | undefined;
+    for (let i = 0; i < 10; i++) {
+      const body = bodyOf(getSetup(store, { full: true, from_line: from }, now));
+      seen.push(...codeOf(body, "css"));
+      const next = /get_setup\(full: true, from_line: (\d+)\)/.exec(body);
+      if (!next) break;
+      from = Number(next[1]);
+    }
+    expect(seen).toEqual(file.content.trimEnd().split("\n"));
+    expect(bodyOf(getSetup(store, { full: true, from_line: total }, now))).toContain(`${total} 行目まで。ファイルの終わりです`);
+    expect(getSetup(store, { full: true, from_line: total + 1 }, now)).toContain("行目はありません");
+  } finally {
+    file.content = original;
+  }
+});
+
+test("no line is lost between a cut file and its continuation, even around blank lines", () => {
+  const file = store.repos.html.components.find((c) => c.dir === "button")!.files.find((f) => f.path === "button.js")!;
+  const original = file.content;
+  try {
+    // 1 行目の長さを変えて切れ目を少しずつずらし、空行にも当てる
+    for (let pad = 0; pad < 60; pad++) {
+      const lines = Array.from({ length: 2000 }, (_, i) => (i % 3 === 0 ? "" : `const fake${i} = ${i};`));
+      file.content = [`// ${"x".repeat(pad)}`, ...lines, "end();"].join("\n") + "\n";
+      const seen: string[] = [];
+      let from: number | undefined;
+      for (let i = 0; i < 10; i++) {
+        const out = getComponent(store, { name: "button", file: "button.js", from_line: from }, now);
+        seen.push(...codeOf(out, "js"));
+        const next = /from_line: (\d+)\)` で取れます/.exec(out);
+        if (!next) break;
+        from = Number(next[1]);
+      }
+      expect(seen).toEqual(file.content.trimEnd().split("\n"));
+    }
+  } finally {
+    file.content = original;
+  }
+});
+
+test("a file name used by both versions can be fetched from either", () => {
+  const plain = bodyOf(getComponent(store, { name: "button", file: "button.css" }, now));
+  expect(plain).toContain(".dads-button");
+  expect(plain).toContain('get_component("button", file: "Button/button.css")');
+  const react = bodyOf(getComponent(store, { name: "button", file: "Button/button.css" }, now));
+  expect(react).toContain(".react-only");
+  expect(react).not.toContain(".dads-button");
+  expect(bodyOf(getComponent(store, { name: "button", file: "button/button.css" }, now))).toContain(".dads-button");
+  expect(bodyOf(getComponent(store, { name: "button", parts: ["react"] }, now))).toContain(".react-only");
+  expect(search(store, { query: "button.css" }, now)).toContain('get_component("button", file: "Button/button.css")');
+});
+
+test("the final newline is not counted as a line", () => {
+  const body = bodyOf(getComponent(store, { name: "button", file: "button.css", from_line: 2 }, now));
+  expect(body).toContain("（4 行目まで。ファイルの終わりです）");
+  expect(getComponent(store, { name: "button", file: "button.css", from_line: 5 }, now)).toContain("5 行目はありません（全 4 行）");
+});
+
+test("listComponents marks react entries that only have stories", () => {
+  const out = listComponents(store, {}, now);
+  expect(out).toMatch(/\| card \|.*\| 作例のみ \|/);
+  expect(out).toMatch(/\| panel \|.*\| ○ \|/);
+});

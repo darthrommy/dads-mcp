@@ -91,3 +91,11 @@ test("index survives JSON round trip", () => {
   const copy = JSON.parse(JSON.stringify(index));
   expect(searchIndex(copy, "ボタン 無効", 10)).toEqual(searchIndex(index, "ボタン 無効", 10));
 });
+
+test("katakana terms inside a longer katakana word rank below whole-word matches", () => {
+  const idx = buildSearchIndex([
+    doc("foundations/typography", "タイポグラフィ", "# タイポグラフィ\n\nタイポグラフィの架空の説明。タイポグラフィ。タイポグラフィ。"),
+    doc("foundations/color/accessibility", "カラー", "# カラー\n\n## 図の色\n\nグラフの架空の説明。"),
+  ]);
+  expect(searchIndex(idx, "グラフ", 10)[0].title).toBe("カラー");
+});

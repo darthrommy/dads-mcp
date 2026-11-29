@@ -13,7 +13,7 @@ An unofficial MCP server for the [Digital Agency Design System (DADS)](https://d
 | ツール | 内容 |
 | --- | --- |
 | `list_components` | コンポーネントの一覧 |
-| `get_component` | 1 つのコンポーネントの説明（概要・使い方・アクセシビリティ）と HTML / CSS / JavaScript / React のコード、作例が読み込むファイルの一覧、CSS から抜き出した属性とクラスの一覧（`parts: ["spec"]`）。HTML は代表の作例 1 つを返し、ほかの作例は `example` で 1 つずつ取れる |
+| `get_component` | 1 つのコンポーネントの説明（概要・使い方・アクセシビリティ）と HTML / CSS / JavaScript / React のコード、作例が読み込むファイルの一覧、CSS から抜き出した属性とクラスの一覧（`parts: ["spec"]`）、ほかの部品との使い分けの抜粋（`parts: ["selection"]`）。HTML は代表の作例 1 つを返し、ほかの作例は `example` で 1 つずつ取れる |
 | `get_setup` | HTML 版を使うための共通の土台。フォント・tokens.css・global.css の読み込み順、global.css と tokens.css の変数の違い、global.css の本文 |
 | `list_foundations` | 基本ルール（色・文字・余白・レイアウトなど）の項目一覧 |
 | `get_foundation` | 基本ルールの本文 |

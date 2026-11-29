@@ -18,6 +18,8 @@ export interface ParsedExample {
   deps: Dep[];
   /** <head> の <script> と <body> の中身 */
   snippet: string;
+  /** type 属性のない <button> の数（<script> の中のテンプレートも数える） */
+  untypedButtons: number;
 }
 
 export interface CollectedDep extends Dep {
@@ -58,7 +60,8 @@ function depsOf(dir: string, html: string): Dep[] {
 export function parseExample(dir: string, file: string, html: string): ParsedExample {
   const head = /<head\b[^>]*>([\s\S]*?)<\/head\s*>/i.exec(html)?.[1];
   const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body\s*>/i.exec(html);
-  if (head === undefined && !bodyMatch) return { file, title: undefined, deps: [], snippet: html.trim() };
+  const untypedButtons = (html.match(/<button\b(?![^>]*\stype\s*=)[^>]*>/gi) ?? []).length;
+  if (head === undefined && !bodyMatch) return { file, title: undefined, deps: [], snippet: html.trim(), untypedButtons };
 
   const title = /<title>([\s\S]*?)<\/title>/i.exec(head ?? "")?.[1].replace(/｜.*$/s, "").trim() || undefined;
   const body = bodyMatch
@@ -66,7 +69,7 @@ export function parseExample(dir: string, file: string, html: string): ParsedExa
     : html.slice(html.search(/<\/head\s*>/i)).replace(/<\/head\s*>|<\/?html\b[^>]*>/gi, "");
   const headScripts = [...(head ?? "").matchAll(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi)].map((m) => m[0]);
   const snippet = [headScripts.join("\n"), body.trim()].filter(Boolean).join("\n\n");
-  return { file, title, deps: [...depsOf(dir, head ?? ""), ...depsOf(dir, body)], snippet };
+  return { file, title, deps: [...depsOf(dir, head ?? ""), ...depsOf(dir, body)], snippet, untypedButtons };
 }
 
 /** フォントを読み込む <link>（preconnect を含む）を、書かれている順に返す */
@@ -77,10 +80,18 @@ export function fontLinkTags(html: string): string[] {
 
 const PREFERRED = ["playground.html", "basic.html", "example.html"];
 
-/** 代表の作例: playground.html、basic.html、example.html、playground で始まるもの、名前順で最初のもの */
-export function pickRepresentative(files: string[]): string | undefined {
+/**
+ * 代表の作例: preferred（ドキュメントが最初にリンクする作例）のうちあるもの、playground.html、basic.html、
+ * example.html、playground で始まるもの、名前順で最初のもの
+ */
+export function pickRepresentative(files: string[], preferred: string[] = []): string | undefined {
   const htmls = files.filter((f) => f.endsWith(".html")).sort((a, b) => a.localeCompare(b));
-  return PREFERRED.find((p) => htmls.includes(p)) ?? htmls.find((f) => f.startsWith("playground")) ?? htmls[0];
+  return (
+    preferred.find((p) => htmls.includes(p)) ??
+    PREFERRED.find((p) => htmls.includes(p)) ??
+    htmls.find((f) => f.startsWith("playground")) ??
+    htmls[0]
+  );
 }
 
 export function collectDeps(examples: ParsedExample[]): CollectedDep[] {

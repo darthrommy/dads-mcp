@@ -102,7 +102,7 @@ export function createServer(getStore: Provider, now: () => Date = () => new Dat
         parts: z
           .array(z.enum(h.COMPONENT_PARTS))
           .optional()
-          .describe("返す部分。省略時は overview, usage, accessibility, html。spec は CSS から抜き出した data-* 属性の値とクラスの一覧"),
+          .describe("返す部分。省略時は overview, usage, accessibility, html。spec は CSS から抜き出した data-* 属性の値とクラスの一覧。selection はほかの部品との使い分けを書いた節だけ"),
         example: z
           .string()
           .optional()
@@ -124,7 +124,11 @@ export function createServer(getStore: Provider, now: () => Date = () => new Dat
       description:
         "HTML 版コンポーネントを使うための共通の土台を返します。フォント・tokens.css・global.css の読み込み順、global.css と tokens.css にある変数の違い、global.css の本文（リセット、リンク、フォーカス、.dads-u- のユーティリティクラス）。",
       inputSchema: {
-        full: z.boolean().optional().describe("true なら global.css を :root の変数も含めて全文返す。省略時は tokens.css と同じ :root を省く"),
+        full: z
+          .boolean()
+          .optional()
+          .describe("true なら global.css を :root の変数も含めて返す。長くて 1 回に収まらないときは from_line で続きを取る。省略時は tokens.css と同じ :root を省く"),
+        from_line: z.number().int().min(1).optional().describe("global.css をその行から返す。返答が切れたときに案内される値を渡す"),
       },
     },
     tool(h.getSetup),

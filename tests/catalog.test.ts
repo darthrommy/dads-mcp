@@ -64,6 +64,20 @@ test("merges html and react repo-only dirs into one entry", () => {
   expect(components[0]).toMatchObject({ slug: "chip-label", htmlDir: "chip-label", reactDir: "ChipLabel" });
 });
 
+test("summary skips a leading notice, but uses it when nothing else comes before the first section", () => {
+  const notice = "> **架空のお知らせ**\n> \n> 架空のお知らせの本文。";
+  const { components } = buildCatalog(
+    [
+      page("components/a", "ア（概要）", `# ア（概要）\n\n${notice}\n\n![架空](x.png)\n\nアは架空の部品です。二文目。`),
+      page("components/b", "イ（概要）", `# イ（概要）\n\n${notice}\n\n## 架空の節\n\n架空の節の本文です。`),
+    ],
+    [],
+    [],
+    {},
+  );
+  expect(components.map((c) => c.summary)).toEqual(["アは架空の部品です。", "架空のお知らせ"]);
+});
+
 test("extracts nameJa, summary and subpages", () => {
   const { components } = buildCatalog(
     [

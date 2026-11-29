@@ -48,6 +48,19 @@ test("convertPage(foundation) renders GFM table", () => {
   expect(doc.resourceLinks).toEqual({});
 });
 
+test("notification banners become blockquotes instead of empty headings", () => {
+  const banner =
+    '<div class="dads-notification-banner" data-type="info-2"><h2 class="dads-notification-banner__heading"><div class="dads-notification-banner__icon"><svg></svg></div><div class="dads-notification-banner__heading-text">架空のお知らせ</div></h2><div class="dads-notification-banner__body"><p>架空のお知らせの本文。</p></div></div>';
+  const doc = convertPage(
+    `<html><head><title>テスト（概要）｜デジタル庁デザインシステムβ版</title></head><body><main><div class="dads-main__body"><div class="prose">${banner}<p>架空の説明。</p><h2>架空の節</h2><p>架空。</p></div></div></main></body></html>`,
+    `${B}components/test/`,
+  );
+  expect(doc.markdown).not.toMatch(/^##\s*$/m);
+  expect(doc.markdown).toContain("> **架空のお知らせ**");
+  expect(doc.markdown).toContain("> 架空のお知らせの本文。");
+  expect(doc.markdown).toContain("## 架空の節");
+});
+
 test("throws when page has no main element", () => {
   expect(() => convertPage("<html><head><title>X｜デジタル庁デザインシステムβ版</title></head><body><div id=app></div></body></html>", "https://design.digital.go.jp/dads/x/")).toThrow();
 });

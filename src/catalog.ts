@@ -21,7 +21,12 @@ function kebab(dir: string): string {
 
 function summarize(markdown: string): string {
   const paragraphs = markdown.split(/\n{2,}/).map((p) => p.trim());
-  const first = paragraphs.find((p) => p && !p.startsWith("#") && !p.startsWith("!["));
+  const isText = (p: string) => p !== "" && !p.startsWith("#") && !p.startsWith("![") && !p.startsWith(">");
+  const section = paragraphs.findIndex((p) => p.startsWith("## "));
+  const lead = section < 0 ? paragraphs : paragraphs.slice(0, section);
+  // お知らせの枠（引用）は飛ばす。最初の節までに説明文がなければ、枠の見出しを使う（非推奨の部品など）
+  const notice = lead.find((p) => p.startsWith(">"));
+  const first = lead.find(isText) ?? (notice && /\*\*(.+?)\*\*/.exec(notice)?.[1]) ?? paragraphs.find(isText);
   if (!first) return "";
   const end = first.indexOf("。");
   const sentence = end >= 0 ? first.slice(0, end + 1) : first;

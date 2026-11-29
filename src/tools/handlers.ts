@@ -7,12 +7,12 @@ import { SITE_BASE, urlToPath } from "../site/sitemap.js";
 import { pageFile } from "../snapshot/layout.js";
 import type { SnapshotStore } from "../snapshot/store.js";
 import { extractSpec, formatSpec } from "../spec.js";
-import { selectTokens, TOKEN_CATEGORIES, type TokenCategory, tokenUsage } from "../tokens/select.js";
+import { annotateContrast, selectTokens, TOKEN_CATEGORIES, type TokenCategory, tokenUsage } from "../tokens/select.js";
 import type { ComponentEntry, ComponentFile, PageDoc, RepoKind } from "../types.js";
 import { UPDATE_COMMAND } from "../version.js";
 import { finalize, MAX_CHARS, notFound, type Source, suggest } from "./format.js";
 
-export const COMPONENT_PARTS = ["overview", "usage", "accessibility", "html", "css", "js", "react", "spec"] as const;
+export const COMPONENT_PARTS = ["overview", "usage", "accessibility", "html", "css", "js", "react", "spec", "selection"] as const;
 export type ComponentPart = (typeof COMPONENT_PARTS)[number];
 const DEFAULT_PARTS: ComponentPart[] = ["overview", "usage", "accessibility", "html"];
 const PART_LABEL: Record<ComponentPart, string> = {
@@ -24,12 +24,38 @@ const PART_LABEL: Record<ComponentPart, string> = {
   js: "JavaScript",
   react: "React",
   spec: "属性とクラス（CSS から抽出）",
+  selection: "ほかの部品との使い分け（概要から抜粋）",
 };
+/** 概要ページのうち、部品を選ぶときに読む節の見出し */
+const SELECTION_HEADINGS = ["注意が必要なケース", "関連コンポーネント"];
+
+/** Markdown から、見出しが names のどれかの h2 の節（次の h2 の手前まで）を抜き出す */
+function pickSections(md: string, names: string[]): string {
+  return md
+    .split(/^(?=## )/m)
+    .filter((sec) => names.includes(/^## (.*)/.exec(sec)?.[1].trim() ?? ""))
+    .map((sec) => sec.trim())
+    .join("\n\n");
+}
 const REACT_NOTE = "React 版は Tailwind CSS と `@digital-go-jp/tailwind-theme-plugin` が前提です。";
 const STORIES_NOTE =
   "React 版には、このコンポーネントの共通部品（.tsx）がありません。Storybook の作例（*.stories.tsx）を載せます。";
 const EXAMPLE_NOTE =
-  "作例は `<body>` の中身と `<head>` の `<script>` だけを載せています。`<head>` で読み込むファイルは「読み込むファイル」にまとめています。";
+  "作例は `<body>` の中身と `<head>` の `<script>` だけを載せています。`<head>` で読み込むファイルは「読み込むファイル」にまとめています。" +
+  "作例の中のパス（`../calendar/calendar.js` など）は、元のリポジトリの `src/components/<名前>/` からの相対パスです。写した先の置き場所に合わせて直してください。";
+const UNTYPED_NOTE = (n: number) =>
+  `この作例の \`<button>\` のうち ${n} 個には type 属性がありません。form の中に置くと送信ボタンとして動くので、送信に使わないものには \`type="button"\` を付けてください。`;
+const isStoriesCss = (f: string) => f.endsWith(".stories.css");
+const STACKING_NOTE =
+  "この CSS は擬似要素（::before / ::after）に `z-index: -1` を使っています。背景色のある親の中に置くと親の背景に隠れるので、親に `isolation: isolate` を付けて重なりの文脈を作ってください。";
+
+/** ::before / ::after のルールに z-index: -1 があるか */
+function hidesBehindParent(css: string): boolean {
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  return [...stripped.matchAll(/([^{};]+)\{([^{}]*)\}/g)].some(
+    ([, selector, decls]) => /::?(before|after)\b/.test(selector) && /(^|;)\s*z-index\s*:\s*-1\s*(;|$|!)/.test(decls.trim()),
+  );
+}
 /** 省いたものの一覧などのために残しておく文字数 */
 const RESERVE = 2500;
 const BUDGET = MAX_CHARS - RESERVE;
@@ -61,7 +87,10 @@ function findComponent(s: SnapshotStore, name: string): ComponentEntry | undefin
 export function listComponents(s: SnapshotStore, _a: Record<string, never>, now: Date): string {
   const mark = (b: boolean) => (b ? "○" : "−");
   const rows = s.components.map(
-    (c) => `| ${c.slug} | ${c.nameJa} | ${c.summary} | ${mark(!!c.pages.overview)} | ${mark(!!c.htmlDir)} | ${mark(!!c.reactDir)} |`,
+    (c) =>
+      `| ${c.slug} | ${c.nameJa} | ${c.summary} | ${mark(!!c.pages.overview)} | ${mark(!!c.htmlDir)} | ${
+        c.reactDir && !hasReactComponent(repoFiles(s, "react", c.reactDir)) ? "作例のみ" : mark(!!c.reactDir)
+      } |`,
   );
   const body = [
     `# コンポーネント一覧（${s.components.length} 件）`,
@@ -95,14 +124,21 @@ interface Content {
   totalLines?: number;
   /** n 行目からの続きを取る呼び出し方 */
   more?: (n: number) => string;
+  /** 見出しと本文の間に入れる注意書き */
+  note?: string;
+  /** 上限を超えるとき、小さいものから先に残す。ガイドラインの本文は 1、コードは 0 */
+  priority?: number;
 }
 
 const fixed = (text: string): Item => ({ kind: "fixed", text });
 const OMITTED_NOTE = "（文字数の上限のため省きました。末尾の「省いた内容」を参照してください）";
 
 function render(c: Content, body = c.body): string {
-  return [c.heading, c.lang ? fence(c.lang, body) : body.trim()].filter(Boolean).join("\n\n");
+  return [c.heading, c.note, c.lang ? fence(c.lang, body) : body.trim()].filter(Boolean).join("\n\n");
 }
+
+/** from_line で途中から返したものが最後まで入ったときの一文 */
+const endNote = (c: Content) => (c.firstLine !== undefined ? `\n\n（${c.totalLines} 行目まで。ファイルの終わりです）` : "");
 
 /** 行の境目で room 文字に収まるように切る。1 行も入らなければ undefined */
 function cutToFit(c: Content, room: number): string | undefined {
@@ -121,6 +157,8 @@ function cutToFit(c: Content, room: number): string | undefined {
   let size = render(c, "").length + 2 + note(lines.length).length;
   let k = 0;
   while (k < lines.length && size + lines[k].length + 1 <= room) size += lines[k++].length + 1;
+  // コードブロックの末尾の空行は落ちるので、空行で切らずに続きへ回す
+  while (k > 0 && lines[k - 1].trim() === "") k--;
   if (k === 0) return undefined;
   return `${render(c, lines.slice(0, k).join("\n"))}\n\n${note(k)}`;
 }
@@ -131,26 +169,36 @@ function assemble(items: Item[]): { body: string; sources: Source[] } {
   const omitted: Content[] = [];
   let used = items.reduce((n, it) => n + (it.kind === "fixed" ? it.text.length + 2 : 0), 0);
   let included = false;
+  // 残すかどうかは priority の小さい順に決め、並びは元の順にする
+  const decided = new Map<Content, string | undefined>();
+  const contents = items.filter((it): it is Content => it.kind === "content");
+  const order = contents.map((c, i) => ({ c, i })).sort((a, b) => (a.c.priority ?? 0) - (b.c.priority ?? 0) || a.i - b.i);
+  for (const { c: it } of order) {
+    const text = render(it) + endNote(it);
+    const cut = included || used + text.length + 2 <= BUDGET ? undefined : cutToFit(it, BUDGET - used - 2);
+    if (used + text.length + 2 <= BUDGET || cut) {
+      const t = cut ?? text;
+      decided.set(it, t);
+      used += t.length + 2;
+      included = true;
+      continue;
+    }
+    // 見出しのないもの（ガイドラインの本文）は、節が空にならないように省いたことを書く
+    if (!it.heading) used += OMITTED_NOTE.length + 2;
+    decided.set(it, undefined);
+  }
   for (const it of items) {
     if (it.kind === "fixed") {
       out.push(it.text);
       continue;
     }
-    const text = render(it);
-    const cut = included || used + text.length + 2 <= BUDGET ? undefined : cutToFit(it, BUDGET - used - 2);
-    if (used + text.length + 2 <= BUDGET || cut) {
-      const t = cut ?? text;
+    const t = decided.get(it);
+    if (t !== undefined) {
       out.push(t);
-      used += t.length + 2;
       sources.push(...it.sources);
-      included = true;
       continue;
     }
-    // 見出しのないもの（ガイドラインの本文）は、節が空にならないように省いたことを書く
-    if (!it.heading) {
-      out.push(OMITTED_NOTE);
-      used += OMITTED_NOTE.length + 2;
-    }
+    if (!it.heading) out.push(OMITTED_NOTE);
     omitted.push(it);
   }
   if (omitted.length) {
@@ -173,6 +221,42 @@ function assemble(items: Item[]): { body: string; sources: Source[] } {
 
 function repoFiles(s: SnapshotStore, kind: RepoKind, dir: string | undefined): ComponentFile[] {
   return (dir ? s.repos[kind].components.find((c) => c.dir === dir)?.files : undefined) ?? [];
+}
+
+const isReactStory = (f: string) => f.endsWith(".stories.tsx");
+const isReactTest = (f: string) => /\.test\.tsx?$/.test(f);
+
+/** 作例とテスト以外の .tsx があるか */
+function hasReactComponent(files: ComponentFile[]): boolean {
+  return files.some((f) => f.path.endsWith(".tsx") && !isReactStory(f.path) && !isReactTest(f.path));
+}
+
+/** 本体、ほかの .tsx、フックなどの .ts、index.ts、仕様、作例の順 */
+function reactRank(dir: string, f: string): number {
+  if (f === `${dir}.tsx`) return 0;
+  if (isReactStory(f)) return 5;
+  if (f.endsWith(".md")) return 4;
+  if (path.posix.basename(f) === "index.ts") return 3;
+  return f.endsWith(".tsx") ? 1 : 2;
+}
+
+/** import しているほかの部品のディレクトリ名 */
+function reactImports(dir: string, files: ComponentFile[]): string[] {
+  const out = new Set<string>();
+  for (const f of files) {
+    if (!/\.tsx?$/.test(f.path)) continue;
+    for (const [, spec] of f.content.matchAll(/\bfrom\s+['"](\.{1,2}\/[^'"]+)['"]/g)) {
+      const [top] = path.posix.normalize(path.posix.join(dir, path.posix.dirname(f.path), spec)).split("/");
+      if (top !== dir && top !== "..") out.add(top);
+    }
+  }
+  return [...out].sort((a, b) => a.localeCompare(b));
+}
+
+/** file 引数に渡す名前。React 版のファイルで HTML 版にも同じ名前があるときは、ディレクトリ名を付ける */
+function fileArg(s: SnapshotStore, c: ComponentEntry, kind: RepoKind, file: string): string {
+  const clash = kind === "react" && repoFiles(s, "html", c.htmlDir).some((f) => f.path === file);
+  return clash ? `${c.reactDir}/${file}` : file;
 }
 
 function langOf(file: string): string {
@@ -201,7 +285,8 @@ function formatDeps(s: SnapshotStore, c: ComponentEntry, deps: CollectedDep[], t
       const [dir, ...rest] = d.target.split("/");
       const part = d.kind === "css" ? "css" : "js";
       const what = d.kind === "css" ? "CSS" : "JavaScript";
-      if (dir === c.htmlDir) line = `- ${rest.join("/")}: このコンポーネントの ${what}（\`parts: ["${part}"]\`）`;
+      if (isStoriesCss(d.target)) line = `- ${dir === c.htmlDir ? rest.join("/") : d.target}: Storybook の表示用の CSS です。写す必要はありません`;
+      else if (dir === c.htmlDir) line = `- ${rest.join("/")}: このコンポーネントの ${what}（\`parts: ["${part}"]\`）`;
       else {
         const owner = s.components.find((x) => x.htmlDir === dir);
         line = `- ${d.target}: ${owner ? `\`get_component(${quote(owner.slug)}, parts: ["${part}"])\`` : "（スナップショットにありません）"}`;
@@ -218,11 +303,44 @@ function formatDeps(s: SnapshotStore, c: ComponentEntry, deps: CollectedDep[], t
 
 const exampleName = (file: string) => file.replace(/\.html$/, "");
 
+const MD_LINK = /(!?)\[([^\]]*)\]\(([^)\s]+)\)/g;
+
+/** HTML 版の .md の中のリンクを、MCP の呼び出しか、ただの文字に置き換える。外部のリンクと画像はそのまま */
+function rewriteDocLinks(s: SnapshotStore, c: ComponentEntry, md: string): string {
+  const isStory = (href: string) => href.includes("?path=") || href.includes(".stories.");
+  // Storybook へのリンクだけの行は、文字にすると単語だけが浮くので行ごと消す
+  const kept = md
+    .split("\n")
+    .filter((line) => {
+      const m = /^\[[^\]]*\]\(([^)\s]+)\)$/.exec(line.trim().replace(/^[-*]\s+/, ""));
+      return !(m && isStory(m[1]));
+    })
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n");
+  return kept.replace(MD_LINK, (whole, bang: string, text: string, href: string) => {
+    if (bang || /^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(href)) return whole;
+    if (isStory(href)) return text;
+    const p = path.posix.normalize(path.posix.join("src/components", c.htmlDir!, href.split(/[?#]/)[0]));
+    const m = /^src\/components\/([^/]+)\/(.+)$/.exec(p);
+    if (!m) return text;
+    const owner = s.components.find((x) => x.htmlDir === m[1]);
+    if (!owner || !repoFiles(s, "html", m[1]).some((f) => f.path === m[2])) return text;
+    if (owner === c && m[2].endsWith(".html")) return `${text}（\`example: ${quote(exampleName(m[2]))}\`）`;
+    return `${text}（\`get_component(${quote(owner.slug)}, file: ${quote(m[2])})\`）`;
+  });
+}
+
+/** .md の中で最初にリンクされている、このコンポーネントの作例 */
+function linkedExamples(mds: ComponentFile[]): string[] {
+  return mds.flatMap((f) => [...f.content.matchAll(/\]\(\.\/([^)/?#\s]+\.html)/g)].map((m) => m[1]));
+}
+
 const CALL_GUIDE = [
   "## ほかの取り方",
   "",
   '- `parts: ["css"]`、`parts: ["js"]`、`parts: ["react"]`: HTML 版の CSS・JavaScript、React 版のコード',
   '- `parts: ["spec"]`: CSS から抜き出した data-* 属性の値とクラスの一覧',
+  '- `parts: ["selection"]`: ほかの部品との使い分けを書いた節だけ',
   '- `example: "名前"`: HTML 版の作例 1 つ（`"all"` ですべて）',
   '- `file: "ファイル名"`: ファイル 1 つ。長くて切れたときは `from_line` で続きから取れます',
 ].join("\n");
@@ -258,12 +376,13 @@ export function getComponent(
     kind: "content",
     heading,
     lang,
-    body: f.content,
+    body: f.content.replace(/\r?\n$/, ""),
     sources: [fileSource(s, kind, dir, f.path)],
     label: kind === "react" ? `React 版 ${f.path}` : f.path,
-    hint: `get_component(${quote(c.slug)}, file: ${quote(f.path)})`,
+    hint: `get_component(${quote(c.slug)}, file: ${quote(fileArg(s, c, kind, f.path))})`,
     local: s.localPath(kind, dir, f.path),
-    more: (n) => `get_component(${quote(c.slug)}, file: ${quote(f.path)}, from_line: ${n})`,
+    more: (n) => `get_component(${quote(c.slug)}, file: ${quote(fileArg(s, c, kind, f.path))}, from_line: ${n})`,
+    ...(f.path.endsWith(".css") && hidesBehindParent(f.content) ? { note: STACKING_NOTE } : {}),
   });
   const done = (items: Item[]) => {
     const { body, sources } = assemble(items);
@@ -276,22 +395,30 @@ export function getComponent(
 
   if (a.file) {
     const want = a.file.trim();
-    const html = htmlFiles.find((f) => f.path === want);
-    const react = html ? undefined : reactFiles.find((f) => f.path === want);
+    // "Button/button.css" のようにディレクトリ名を付けると、同じ名前のファイルをどちらの版から取るか選べる
+    const find = (files: ComponentFile[], dir: string | undefined) => files.find((f) => f.path === want || `${dir}/${f.path}` === want);
+    const html = find(htmlFiles, c.htmlDir);
+    const react = html ? undefined : find(reactFiles, c.reactDir);
     if (!html && !react) {
       const names = [...htmlFiles, ...reactFiles].map((f) => f.path);
       return finalize(notFoundIn("ファイル", want, names), [topSource(s)], s.manifest, now);
     }
     const kind: RepoKind = html ? "html" : "react";
     const dir = (html ? c.htmlDir : c.reactDir)!;
-    const item = fromLine(fileContent(kind, dir, (html ?? react)!, `## ${kind === "html" ? "HTML 版" : "React 版"} ${want}`), a.from_line);
+    const base = fileContent(kind, dir, (html ?? react)!, `## ${kind === "html" ? "HTML 版" : "React 版"} ${want}`);
+    const item = fromLine(html && want.endsWith(".md") ? { ...base, body: rewriteDocLinks(s, c, base.body) } : base, a.from_line);
     if (typeof item === "string") return fail(item);
-    return done([header, item]);
+    const twin = html && html.path === want ? reactFiles.find((f) => f.path === want) : undefined;
+    const twinNote = twin
+      ? [fixed(`React 版にも同じ名前のファイルがあります: \`get_component(${quote(c.slug)}, file: ${quote(fileArg(s, c, "react", want))})\``)]
+      : [];
+    return done([header, ...twinNote, item]);
   }
 
   const parsed = htmlFiles.filter((f) => f.path.endsWith(".html")).map((f) => parseExample(c.htmlDir!, f.path, f.content));
   const byFile = new Map(parsed.map((p) => [p.file, p]));
-  const repFile = pickRepresentative(parsed.map((p) => p.file));
+  const mds = htmlFiles.filter((f) => f.path.endsWith(".md"));
+  const repFile = pickRepresentative(parsed.map((p) => p.file), linkedExamples(mds));
   const rep = repFile ? byFile.get(repFile) : undefined;
   const ex = a.example?.trim();
   let selected: ParsedExample[] = rep ? [rep] : [];
@@ -310,12 +437,36 @@ export function getComponent(
   const items: Item[] = [header];
   const depsFrom = single ? selected : parsed;
   const deps = collectDeps(depsFrom);
-  if (deps.length) items.push(fixed(formatDeps(s, c, deps, depsFrom.length)));
+  const noHtml = parts.every((p) => p === "react" || p === "selection");
+  if (!c.pages.overview) {
+    const topics = [...foundationTopics(s).keys()].filter((t) => t.split("-").includes(c.slug));
+    if (topics.length) {
+      items.push(
+        fixed(`このコンポーネントのガイドラインページはありません。名前の近い基本ルール: ${topics.map((t) => `\`get_foundation(${quote(t)})\``).join("、")}`),
+      );
+    }
+  }
+  if (deps.length && !noHtml) items.push(fixed(formatDeps(s, c, deps, depsFrom.length)));
 
   for (const part of parts) {
     items.push(fixed(`## ${PART_LABEL[part]}`));
     const before = items.length;
-    if (part === "overview" || part === "usage" || part === "accessibility") {
+    if (part === "selection") {
+      const p = c.pages.overview ? s.getPage(c.pages.overview) : undefined;
+      const body = p ? pickSections(p.markdown, SELECTION_HEADINGS) : "";
+      if (p && body) {
+        items.push({
+          kind: "content",
+          lang: "",
+          body,
+          sources: [siteSource(p)],
+          label: PART_LABEL.selection,
+          priority: 1,
+          hint: `get_component(${quote(c.slug)}, parts: ["selection"])`,
+          local: pageFile(s.root, p.path),
+        });
+      }
+    } else if (part === "overview" || part === "usage" || part === "accessibility") {
       const p = c.pages[part] ? s.getPage(c.pages[part]!) : undefined;
       if (p) {
         items.push({
@@ -324,13 +475,16 @@ export function getComponent(
           body: stripTitle(p.markdown),
           sources: [siteSource(p)],
           label: `${PART_LABEL[part]}（ガイドライン）`,
+          priority: 1,
           hint: `get_component(${quote(c.slug)}, parts: ["${part}"])`,
           local: pageFile(s.root, p.path),
         });
       }
     } else if (part === "html" && c.htmlDir) {
       const dir = c.htmlDir;
-      if (!single) for (const f of htmlFiles.filter((f) => f.path.endsWith(".md"))) items.push(fileContent("html", dir, f, `### ${f.path}`));
+      if (!single) {
+        for (const f of mds) items.push({ ...fileContent("html", dir, f, `### ${f.path}`), body: rewriteDocLinks(s, c, f.content), priority: 1 });
+      }
       if (selected.length) items.push(fixed(EXAMPLE_NOTE));
       for (const e of selected) {
         const name = quote(exampleName(e.file));
@@ -345,6 +499,7 @@ export function getComponent(
             hint: `get_component(${quote(c.slug)}, parts: ["html"], example: ${name})`,
             local: s.localPath("html", dir, e.file),
             more: (n) => `get_component(${quote(c.slug)}, example: ${name}, from_line: ${n})`,
+            ...(e.untypedButtons ? { note: UNTYPED_NOTE(e.untypedButtons) } : {}),
           },
           single ? a.from_line : undefined,
         );
@@ -366,9 +521,11 @@ export function getComponent(
         );
       }
     } else if ((part === "css" || part === "js") && c.htmlDir) {
-      for (const f of htmlFiles.filter((f) => f.path.endsWith(`.${part}`))) items.push(fileContent("html", c.htmlDir, f, `### ${f.path}`));
+      for (const f of htmlFiles.filter((f) => f.path.endsWith(`.${part}`) && !isStoriesCss(f.path))) {
+        items.push(fileContent("html", c.htmlDir, f, `### ${f.path}`));
+      }
     } else if (part === "spec" && c.htmlDir) {
-      const css = htmlFiles.filter((f) => f.path.endsWith(".css"));
+      const css = htmlFiles.filter((f) => f.path.endsWith(".css") && !isStoriesCss(f.path));
       if (css.length) {
         items.push({
           kind: "content",
@@ -380,11 +537,37 @@ export function getComponent(
         });
       }
     } else if (part === "react" && c.reactDir) {
-      const code = reactFiles.filter((f) => /\.(tsx|ts|md)$/.test(f.path) && !/^export\s*\{\s*\};?$/.test(f.content.trim()));
-      const hasComponent = code.some((f) => f.path.endsWith(".tsx") && !f.path.endsWith(".stories.tsx"));
-      const files = hasComponent ? code.filter((f) => !f.path.endsWith(".stories.tsx")) : code;
+      const code = reactFiles.filter((f) => /\.(tsx|ts|css|md)$/.test(f.path) && !/^export\s*\{\s*\};?$/.test(f.content.trim()));
+      const dir = c.reactDir;
+      const hasComponent = hasReactComponent(code);
+      const tests = code.filter((f) => isReactTest(f.path));
+      const files = code
+        .filter((f) => !isReactTest(f.path) && !(hasComponent && isReactStory(f.path)))
+        .sort((x, y) => reactRank(dir, x.path) - reactRank(dir, y.path) || x.path.localeCompare(y.path));
       if (files.length) items.push(fixed(hasComponent ? REACT_NOTE : `${REACT_NOTE}\n\n${STORIES_NOTE}`));
-      for (const f of files) items.push(fileContent("react", c.reactDir, f, `### ${f.path}`));
+      const uses = reactImports(dir, files);
+      if (uses.length) {
+        items.push(
+          fixed(
+            [
+              "### 使っているほかの部品",
+              "",
+              ...uses.map((u) => {
+                const owner = s.components.find((x) => x.reactDir === u);
+                return owner ? `- ${u}: \`get_component(${quote(owner.slug)}, parts: ["react"])\`` : `- ${u}（スナップショットにありません）`;
+              }),
+            ].join("\n"),
+          ),
+        );
+      }
+      for (const f of files) {
+        items.push({ ...fileContent("react", dir, f, `### ${f.path}`), ...(f.path.endsWith(".md") ? { priority: 1 } : {}) });
+      }
+      if (tests.length) {
+        items.push(
+          fixed(`テスト（本文は省いています）: ${tests.map((f) => `\`get_component(${quote(c.slug)}, file: ${quote(f.path)})\``).join("、")}`),
+        );
+      }
     }
     if (items.length === before) items.push(fixed(`（${part} はありません）`));
   }
@@ -458,10 +641,15 @@ export function getTokens(s: SnapshotStore, a: { category?: string; format?: "cs
     return finalize(notFound("トークンのカテゴリ", category, TOKEN_CATEGORIES), [tokenSrc], s.manifest, now);
   }
   const format = a.format ?? "css";
+  const selected = selectTokens(s.tokens, category as TokenCategory | undefined, format);
+  const withRatio = format === "css" && (!category || category === "color");
   const body = [
     `# デザイントークン（${category ?? "すべて"}）`,
     "",
-    fence(format, selectTokens(s.tokens, category as TokenCategory | undefined, format)),
+    ...(withRatio
+      ? ["色の行のコメントは、白（#ffffff）と黒（#000000）に対するコントラスト比を dads-mcp が WCAG 2 の式で計算したものです。", ""]
+      : []),
+    fence(format, withRatio ? annotateContrast(selected, s.tokens.css) : selected),
     "",
     tokenUsage(s.tokens.version),
   ];
@@ -481,7 +669,7 @@ export function getTokens(s: SnapshotStore, a: { category?: string; format?: "cs
   return finalize(body.join("\n"), [tokenSrc], s.manifest, now);
 }
 
-export function getSetup(s: SnapshotStore, a: { full?: boolean }, now: Date): string {
+export function getSetup(s: SnapshotStore, a: { full?: boolean; from_line?: number }, now: Date): string {
   const tokenSrc: Source = { kind: "tokens", version: s.tokens.version };
   const g = globalCss(s);
   if (!g) {
@@ -498,6 +686,23 @@ export function getSetup(s: SnapshotStore, a: { full?: boolean }, now: Date): st
     for (const f of c.files) if (f.path.endsWith(".html") && !fonts.length) fonts = fontLinkTags(f.content);
   }
   const omitRoot = !a.full && an.differing.length === 0 && an.rootFamilies.length > 0;
+  const call = (n?: number) => `get_setup(${[...(omitRoot ? [] : ["full: true"]), ...(n ? [`from_line: ${n}`] : [])].join(", ")})`;
+  const css: Content = {
+    kind: "content",
+    lang: "css",
+    body: (omitRoot ? an.withoutRoot : g.file.content).replace(/\r?\n$/, ""),
+    sources: [g.source],
+    label: "global.css",
+    hint: call(),
+    local: s.sharedPath("html", "global.css"),
+    more: call,
+  };
+  if (a.from_line !== undefined) {
+    const item = fromLine({ ...css, heading: "## global.css" }, a.from_line);
+    if (typeof item === "string") return finalize(item, [tokenSrc], s.manifest, now);
+    const rest = assemble([item]);
+    return finalize(rest.body, rest.sources, s.manifest, now);
+  }
   const items: Item[] = [
     fixed(
       [
@@ -516,6 +721,8 @@ export function getSetup(s: SnapshotStore, a: { full?: boolean }, now: Date): st
         ),
         "",
         "tokens.css は npm（`npm install @digital-go-jp/design-tokens`）からも読み込めます。global.css は下に載せています。",
+        "",
+        "作例の JavaScript は ES Module（`<script type=\"module\">`）です。HTML を file:// で直接開くと読み込めないので、ローカルのサーバー（`npx serve` など）で開いてください。",
       ].join("\n"),
     ),
     fixed(
@@ -536,15 +743,7 @@ export function getSetup(s: SnapshotStore, a: { full?: boolean }, now: Date): st
   }
   items.push(fixed("## global.css"));
   if (omitRoot) items.push(fixed("`:root` の変数の宣言は tokens.css と同じため省きました。`full: true` で全文を返します。"));
-  items.push({
-    kind: "content",
-    lang: "css",
-    body: omitRoot ? an.withoutRoot : g.file.content,
-    sources: [g.source],
-    label: "global.css",
-    hint: omitRoot ? "get_setup()" : "get_setup(full: true)",
-    local: s.sharedPath("html", "global.css"),
-  });
+  items.push(css);
   const { body, sources } = assemble(items);
   return finalize(body, [...sources, tokenSrc], s.manifest, now);
 }
@@ -567,7 +766,7 @@ function fileMatches(s: SnapshotStore, query: string): string[] {
       if (!entry) continue;
       for (const f of comp.files) {
         if (terms.has(path.posix.basename(f.path).toLowerCase())) {
-          out.push(`${comp.dir}/${f.path}（${kind === "html" ? "HTML 版" : "React 版"}）: \`get_component(${quote(entry.slug)}, file: ${quote(f.path)})\``);
+          out.push(`${comp.dir}/${f.path}（${kind === "html" ? "HTML 版" : "React 版"}）: \`get_component(${quote(entry.slug)}, file: ${quote(fileArg(s, entry, kind, f.path))})\``);
         }
       }
     }
